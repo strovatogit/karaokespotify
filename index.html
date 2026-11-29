@@ -597,7 +597,7 @@ function onState(j, tMid) {
   }
   updateContext(j.context, tr);
   if (trackChanged) maybeScan(); // playlist non leggibile: aggiorna l'elenco dalla coda a ogni cambio brano
-  updateDwUI(); if (trackChanged) autoSkipHidden();
+  updateDwUI(); updateStar(); if (trackChanged) autoSkipHidden();
   updatePlayIcon();
   let d = S.playing ? 2500 : 4000;
   const left = tr.dur - S.basePos;
@@ -1533,9 +1533,26 @@ async function buildPlIndex(force) {
     plIndex = idx; plIndexAt = Date.now(); updateStar();
   } catch (e) {} finally { plIndexBusy = false; }
 }
+const isMinePl = uri => !!(playlists && playlists.some(p => p.uri === uri && !p.liked && ((p.owner && S.meId && p.owner.id === S.meId) || p.collaborative)));
+const refreshedAt = {};
+// rilegge una tua playlist (es. le hai aggiunto brani dall'app Spotify) e aggiorna l'indice
+async function refreshPlInIndex(uri) {
+  if (Date.now() - (refreshedAt[uri] || 0) < 120e3) return; refreshedAt[uri] = Date.now();
+  plTracks.delete(uri);
+  const t = await loadTracks(uri).catch(() => null), name = plNames.get(uri) || "";
+  if (!Array.isArray(t) || !plIndex) return;
+  t.forEach(x => { const l = plIndex.get(x.uri) || []; if (!l.includes(name)) l.push(name); plIndex.set(x.uri, l); });
+  updateStar();
+}
 function inMyPlaylists() {
-  if (!plIndex || !S.track) return null;
-  return plIndex.get(S.track.uri) || (S.track.linked && plIndex.get(S.track.linked)) || null;
+  if (!S.track) return null;
+  const names = new Set((plIndex && (plIndex.get(S.track.uri) || (S.track.linked && plIndex.get(S.track.linked)))) || []);
+  // se sta suonando una tua playlist, il brano ne fa parte di sicuro (anche se l'indice non è ancora aggiornato)
+  const ctx = azActive() ? S.az.plUri : (S.ctxType === "playlist" ? S.ctxUri : null);
+  if (ctx && isMinePl(ctx)) {
+    const n = plNames.get(ctx); if (n && !names.has(n)) { names.add(n); if (plIndex) refreshPlInIndex(ctx); }
+  }
+  return names.size ? [...names] : null;
 }
 function updateStar() {
   const l = inMyPlaylists(), b = $("#like");
@@ -2073,7 +2090,7 @@ document.querySelectorAll(".install").forEach(b => b.onclick = async () => {
   installEvt.prompt(); try { await installEvt.userChoice; } catch (e) {}
   installEvt = null; document.querySelectorAll(".install").forEach(x => x.classList.add("hidden"));
 });
-const APP_VERSION = "29/11/2026 17:50";
+const APP_VERSION = "29/11/2026 18:00";
 if ("serviceWorker" in navigator && window.isSecureContext) {
   const hadSW = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(reg => {
