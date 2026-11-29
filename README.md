@@ -233,7 +233,10 @@ In cima all'elenco ci sono anche:
   - Il pulsante **Salva** accanto alla voce salva l'ultima radio creata tra le tue playlist Spotify, come playlist privata. Prima ti chiede il nome, che puoi cambiare. Compare solo se c'è una radio non ancora salvata.
   - Serve una **chiave API Last.fm**, gratuita: creala su [last.fm/api/account/create](https://www.last.fm/api/account/create) e incollala nelle impostazioni.
 - **✦ Discover Weekly** (*Scopri settimanale*): Spotify non la include nell'elenco delle playlist, quindi va collegata una volta con il suo link. Nell'app Spotify apri la playlist, poi *⋯ → Condividi → Copia link*, e incolla il link nell'app karaoke.
-  - Si avvia e si può ascoltare in ordine casuale, ma Spotify non permette di leggerne l'elenco dei brani.
+  - Spotify non permette di leggerne l'elenco dei brani, quindi l'app lo **ricava dalla coda di riproduzione**.
+    - Alla prima riproduzione legge subito il brano in corso e i successivi, circa 20. Poi completa l'elenco a ogni cambio brano.
+    - L'elenco resta salvato sul telefono: la volta dopo è già pronto e si possono usare elenco brani e ordine per titolo o cantante.
+    - Quando la playlist cambia (Discover Weekly ogni lunedì), l'app se ne accorge alla riproduzione successiva e ricomincia la lettura.
 - **＋ Aggiungi playlist da link:** come sopra, per qualsiasi altra playlist che non compare, ad esempio *Release Radar* o i *Daily Mix*. La ✕ la toglie dall'elenco.
 
 <br clear="right">
@@ -291,7 +294,7 @@ Tutte le scelte restano salvate sul dispositivo.
 
 - **Modalità sviluppatore Spotify:** l'app Spotify creata nella dashboard permette **al massimo 5 utenti autorizzati**, aggiunti a mano in *User Management*. Tutti devono avere Spotify **Premium**. Per aprirla a tutti servirebbe l'accesso esteso di Spotify, che oggi è riservato ad app già affermate e su larga scala.
 - **Playlist generate da Spotify** (Discover Weekly, Release Radar, Daily Mix, radio di Spotify): dal 2024 Spotify non le rende disponibili alle app nuove. Non compaiono nell'elenco, non se ne possono leggere i brani e la radio di Spotify non è utilizzabile. Per questo la Radio usa Last.fm e le playlist di Spotify si collegano dal link.
-- **Brani delle playlist:** Spotify fornisce l'elenco dei brani **solo per le playlist create da te** e per i *Brani che mi piacciono*. Per le playlist di altri, comprese quelle di Spotify, l'elenco brani e l'ordine per titolo o cantante non sono disponibili. Si possono comunque far partire, anche in ordine casuale.
+- **Brani delle playlist:** Spotify fornisce l'elenco dei brani **solo per le playlist create da te** e per i *Brani che mi piacciono*. Per le altre l'app ricostruisce l'elenco dalla coda di riproduzione mentre le ascolti, quindi all'inizio può essere parziale. Per le playlist di altri, comprese quelle di Spotify, l'elenco brani e l'ordine per titolo o cantante non sono disponibili. Si possono comunque far partire, anche in ordine casuale.
 - **Copertura dei testi:** LRCLIB è un archivio di testi inseriti dagli utenti. I brani molto conosciuti ci sono quasi sempre, quelli meno noti a volte no oppure hanno solo il testo senza tempi.
 - **Avanzamento parola per parola:** è una stima basata sulla lunghezza della riga. Precisa è la riga, non la singola parola.
 - **Traduzione:** usa un servizio Google gratuito e non ufficiale, che potrebbe essere limitato o cambiare. Se non risponde, in fondo alle impostazioni compare "traduzione non disponibile".

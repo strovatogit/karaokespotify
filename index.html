@@ -573,7 +573,8 @@ function onState(j, tMid) {
   if (performance.now() > S.holdUntil || !S.track || S.track.id !== tr.id) {
     S.basePos = j.progress_ms || 0; S.baseT = tMid; S.playing = !!j.is_playing;
   }
-  if (!S.track || S.track.id !== tr.id) { S.track = tr; newTrack(); }
+  const trackChanged = !S.track || S.track.id !== tr.id;
+  if (trackChanged) { S.track = tr; newTrack(); }
   S.track.dur = tr.dur; S.track.linked = tr.linked;
   // elenco avviato dall'app (ordine per titolo/cantante, radio, preferiti): resta valido finché suonano i suoi brani.
   // Non si guarda il "contesto" riportato da Spotify, che dopo l'avvio può restare quello vecchio per un po'.
@@ -583,6 +584,7 @@ function onState(j, tMid) {
     else if (performance.now() - S.az.t0 > 6000 && ++S.az.miss >= 2) { S.az = null; S.ctxUri = undefined; }
   }
   updateContext(j.context, tr);
+  if (trackChanged) maybeScan(); // playlist non leggibile: aggiorna l'elenco dalla coda a ogni cambio brano
   updatePlayIcon();
   let d = S.playing ? 2500 : 4000;
   const left = tr.dur - S.basePos;
@@ -886,6 +888,8 @@ function updateContext(ctx, tr) {
   if (ctx.type === "artist") return setPlName("Artista · " + (tr.artist1 || ""));
   if (ctx.type === "collection" || /:collection$/.test(uri)) return setPlName(LIKED_NAME);
   if (ctx.type !== "playlist") return setPlName(LIKED_NAME);
+  // verifica (una volta) se Spotify ne fornisce l'elenco; se no, lo si ricostruisce dalla coda
+  if (!customPl().some(p => p.uri === uri)) loadTracks(uri).then(r => { if (r === "na" && S.ctxUri === uri) maybeScan(); }).catch(() => {});
   if (plNames.has(uri)) return setPlName(plNames.get(uri));
   setPlName("Playlist");
   const id = uri.split(":").pop();
@@ -1011,7 +1015,7 @@ async function choosePlaylist(uri, name) {
   toast("Avvio “" + name + "”…");
   let ok;
   const linked = customPl().some(p => p.uri === uri);
-  if (linked) { // brani non leggibili: si avvia così com'è (eventualmente in ordine casuale)
+  if (linked && !(sortKey() && trackList(uri))) { // brani non leggibili: si avvia così com'è (eventualmente in ordine casuale)
     S.az = null;
     if (S.mode === "shuffle") ok = await playShuffle(uri, null, name);
     else { ok = await play({ context_uri: uri }); if (ok && sortKey()) toast("Per questa playlist Spotify non permette l'ordine per titolo o cantante."); }
@@ -1065,6 +1069,7 @@ async function playList(plUri, name, opt) {
   opt = opt || {};
   let arr;
   try { arr = await loadTracks(plUri); } catch (e) { toast("Impossibile leggere i brani."); return false; }
+  if (arr === "na") arr = trackList(plUri) || "na"; // elenco ricostruito dalla coda, se c'è
   if (arr === "na") { toast(NA_MSG + " Qui l'ordine per nome non è disponibile."); return false; }
   const sorted = opt.az ? sortBy(arr, opt.az) : arr;
   let posMs = opt.posMs || 0;
@@ -1163,8 +1168,54 @@ async function playFound(uri, albumUri, name) {
   if (ok) { S.holdUntil = 0; setTimeout(poll, 700); setTimeout(poll, 1800); }
 }
 async function queueFound(uri, name) {
-  if (await player("POST", "queue?uri=" + encodeURIComponent(uri))) toast("“" + name + "” aggiunto alla coda");
+  if (await player("POST", "queue?uri=" + encodeURIComponent(uri))) { userQueued.add(uri); toast("“" + name + "” aggiunto alla coda"); }
 }
+
+/* ---- elenco ricostruito dalla coda di Spotify ----
+   Per le playlist che Spotify non permette di leggere (Discover Weekly, Release Radar, playlist di altri):
+   mentre suonano si legge la coda (brano in corso + successivi, circa 20), si uniscono i brani all'elenco
+   salvato sul telefono e lo si completa a ogni cambio brano. La volta dopo l'elenco è già pronto.
+   Se la playlist cambia (Discover Weekly ogni lunedì) l'elenco viene ricominciato da capo. */
+const qcGet = uri => store.get("qc:" + uri, null);
+const qcSet = (uri, v) => store.set("qc:" + uri, v);
+function lastMonday() { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return d.getTime(); }
+const qid = t => (t.linked_from && t.linked_from.uri) || t.uri; // per le versioni sostituite si usa il brano originale
+const userQueued = new Set(); // brani aggiunti a mano in coda: non fanno parte della playlist
+function isUnreadable(uri) { return !!uri && /^spotify:playlist:/.test(uri) && (plTracks.get(uri) === "na" || customPl().some(p => p.uri === uri) || !!qcGet(uri)); }
+function maybeScan() { if (!S.demo && S.ctxType === "playlist" && isUnreadable(S.ctxUri)) scanQueue(S.ctxUri); }
+let scanBusy = false;
+async function scanQueue(uri) {
+  if (scanBusy) return; scanBusy = true;
+  try {
+    const j = await api("me/player/queue");
+    if (!j || S.ctxUri !== uri) return; // nel frattempo è cambiata la playlist
+    const seq = [j.currently_playing].concat(j.queue || [])
+      .filter(t => t && t.uri && (!t.type || t.type === "track") && !userQueued.has(qid(t)))
+      .map(t => ({ uri: qid(t), name: t.name || "", artist: (t.artists || []).map(a => a.name).join(", "), dur: t.duration_ms || 0 }));
+    if (!seq.length) return;
+    const isDW = customPl().some(p => p.uri === uri && p.dw);
+    let c = qcGet(uri);
+    if (c) {
+      const known = new Set(c.tracks.map(t => t.uri)), curKnown = known.has(seq[0].uri);
+      const changed = !curKnown && (seq.slice(1).every(t => !known.has(t.uri)) || (isDW && c.created < lastMonday()));
+      if (changed) c = null; // playlist rinnovata: si ricomincia
+    }
+    if (!c) c = { tracks: [], created: Date.now() };
+    const arr = c.tracks.slice(); let prev = -1;
+    for (const t of seq) {
+      let i = arr.findIndex(x => x.uri === t.uri);
+      if (i < 0) {
+        if (isDW && arr.length >= 30) break; // Discover Weekly ha 30 brani: dopo arrivano i brani automatici di Spotify
+        arr.splice(prev + 1, 0, t); i = prev + 1;
+      }
+      prev = i;
+    }
+    c.tracks = arr; c.updated = Date.now(); qcSet(uri, c);
+    if (document.body.dataset.sheet === "tr" && trCurPl && trCurPl.uri === uri) renderTracks(false);
+  } catch (e) {} finally { scanBusy = false; }
+}
+// elenco dei brani: quello di Spotify se leggibile, altrimenti quello ricostruito dalla coda
+function trackList(uri) { const a = plTracks.get(uri); if (Array.isArray(a)) return a; const c = qcGet(uri); return c && c.tracks.length ? c.tracks : null; }
 
 let trCurPl = null;
 async function openTracks() {
@@ -1177,14 +1228,24 @@ async function openTracks() {
   $("#trList").innerHTML = '<p class="empty">Carico i brani…</p>';
   try {
     const arr = await loadTracks(pl.uri);
-    if (arr === "na") { $("#trList").innerHTML = '<p class="empty">' + NA_MSG + "</p>"; return; }
+    if (arr === "na") {
+      if (S.ctxUri === pl.uri) { // sta suonando: si legge subito la coda
+        if (!trackList(pl.uri)) $("#trList").innerHTML = '<p class="empty">Leggo i brani dalla coda di Spotify…</p>';
+        await scanQueue(pl.uri);
+      }
+      if (trackList(pl.uri)) renderTracks(true);
+      else $("#trList").innerHTML = '<p class="empty">Spotify non permette di leggere l\'elenco di questa playlist.<br>Falla partire: l\'app ricaverà i brani dalla coda di riproduzione e li ricorderà per le volte successive.</p>';
+      return;
+    }
     renderTracks(true);
   } catch (e) { $("#trList").innerHTML = '<p class="empty">Impossibile caricare i brani (' + esc(e.message) + ").</p>"; }
 }
 function renderTracks(scroll) {
-  const arr = plTracks.get(trCurPl.uri); if (!Array.isArray(arr)) return;
+  const arr = trackList(trCurPl.uri); if (!arr) return;
+  const qc = !Array.isArray(plTracks.get(trCurPl.uri)) && qcGet(trCurPl.uri);
   const az = S.shuffle ? null : sortKey();
-  $("#trSub").textContent = trCurPl.name + " · " + arr.length + " brani" + (az ? " · " + ORDERS[az] : S.shuffle ? " · ordine casuale" : "");
+  $("#trSub").textContent = trCurPl.name + " · " + arr.length + " brani" + (az ? " · " + ORDERS[az] : S.shuffle ? " · ordine casuale" : "")
+    + (qc ? " · elenco ricostruito dalla coda, si completa ascoltando (aggiornato il " + new Date(qc.updated).toLocaleDateString("it-IT", { day: "numeric", month: "short" }) + ")" : "");
   const q = $("#trSearch").value.trim().toLowerCase();
   const list = (az ? sortBy(arr, az) : arr).map((t, k) => ({ t, k })).filter(x => !q || (x.t.name + " " + x.t.artist).toLowerCase().includes(q));
   if (!list.length) { $("#trList").innerHTML = '<p class="empty">Nessun brano trovato.</p>'; return; }
@@ -1842,7 +1903,7 @@ document.querySelectorAll(".install").forEach(b => b.onclick = async () => {
   installEvt.prompt(); try { await installEvt.userChoice; } catch (e) {}
   installEvt = null; document.querySelectorAll(".install").forEach(x => x.classList.add("hidden"));
 });
-const APP_VERSION = "28/11/2026 10:15";
+const APP_VERSION = "29/11/2026 10:05";
 if ("serviceWorker" in navigator && window.isSecureContext) {
   const hadSW = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(reg => {
