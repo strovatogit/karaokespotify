@@ -237,6 +237,7 @@ In cima all'elenco ci sono anche:
     - Alla prima riproduzione legge subito il brano in corso e i successivi, circa 20. Poi completa l'elenco a ogni cambio brano.
     - L'elenco resta salvato sul telefono: la volta dopo è già pronto e si possono usare elenco brani e ordine per titolo o cantante.
     - Quando la playlist cambia (Discover Weekly ogni lunedì), l'app se ne accorge alla riproduzione successiva e ricomincia la lettura.
+    - **Eliminare un brano:** mentre suona Discover Weekly, dopo il cuore compare un **cestino** 🗑. Il brano viene tolto dall'elenco salvato nell'app, saltato subito e saltato di nuovo se dovesse ripassare. Vale fino al rinnovo settimanale. Su Spotify la playlist resta com'è.
 - **＋ Aggiungi playlist da link:** come sopra, per qualsiasi altra playlist che non compare, ad esempio *Release Radar* o i *Daily Mix*. La ✕ la toglie dall'elenco.
 
 <br clear="right">
