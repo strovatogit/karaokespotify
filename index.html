@@ -1738,7 +1738,21 @@ function updatePlainSize() {
   const px = md * 0.164 * levelFactor(L) / levelFactor(8); // a 8 circa 64 px su un telefono
   document.documentElement.style.setProperty("--plainpx", Math.max(14, Math.round(px)) + "px");
 }
-addEventListener("resize", () => updatePlainSize());
+/* Ricalcolo completo della disposizione. All'avvio dell'app installata (e entrando/uscendo dallo schermo intero)
+   il telefono può comunicare le dimensioni dello schermo in ritardo: si ricalcola a ogni cambio e anche poco dopo l'avvio. */
+let relayoutT = 0;
+function relayout() {
+  clearTimeout(relayoutT);
+  relayoutT = setTimeout(() => {
+    updatePlainSize(); S.songFit = null; songFitKey = "";
+    if (S.lines) { S.idx = -2; S.fullIdx = -2; }
+    fitAll();
+  }, 60);
+}
+["resize", "orientationchange", "pageshow"].forEach(t => addEventListener(t, relayout));
+if (window.visualViewport) visualViewport.addEventListener("resize", relayout);
+document.addEventListener("fullscreenchange", relayout); document.addEventListener("webkitfullscreenchange", relayout);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) relayout(); });
 function sizeLabel() { return S.size >= 10 ? "Max" : Math.round(S.size) + "/10"; }
 function setSize(n) {
   S.size = Math.max(1, Math.min(10, n)); store.set("size", S.size);
@@ -1787,6 +1801,7 @@ function toApp() {
   const kk = !!store.get("karaoke", false);
   document.body.classList.toggle("karaoke", kk); document.body.classList.toggle("pinned", !kk);
   setOff(); setSize(S.size); showHud(); wake(); updatePlayIcon();
+  [300, 1000, 2500].forEach(ms => setTimeout(relayout, ms)); // dimensioni dello schermo arrivate in ritardo all'avvio
   if (!S.demo) {
     showMsg("♪", "Collegamento a Spotify…"); poll();
     if (!hasScopes()) toast("Novità: playlist, pausa e salti. Serve un nuovo accesso a Spotify.", "Accedi", login);
@@ -2021,7 +2036,7 @@ document.querySelectorAll(".install").forEach(b => b.onclick = async () => {
   installEvt.prompt(); try { await installEvt.userChoice; } catch (e) {}
   installEvt = null; document.querySelectorAll(".install").forEach(x => x.classList.add("hidden"));
 });
-const APP_VERSION = "29/11/2026 12:45";
+const APP_VERSION = "29/11/2026 12:55";
 if ("serviceWorker" in navigator && window.isSecureContext) {
   const hadSW = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(reg => {
