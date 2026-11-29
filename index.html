@@ -588,7 +588,7 @@ function onState(j, tMid) {
   if (S.az) {
     const inSet = S.az.uris.has(tr.uri) || (tr.linked && S.az.uris.has(tr.linked));
     if (inSet) S.az.miss = 0;
-    else if (performance.now() - S.az.t0 > 6000 && ++S.az.miss >= 2) { S.az = null; S.ctxUri = undefined; }
+    else if (performance.now() - S.az.t0 > 6000 && ++S.az.miss >= 2) { S.az = null; S.ctxUri = undefined; store.del("az"); }
   }
   updateContext(j.context, tr);
   if (trackChanged) maybeScan(); // playlist non leggibile: aggiorna l'elenco dalla coda a ogni cambio brano
@@ -874,7 +874,7 @@ async function startRadio() {
     plTracks.set(RADIO, list); plNames.set(RADIO, name);
     S.radio = { name, uris: list.map(t => t.uri), saved: false };
     await player("PUT", "shuffle?state=false", null, true);
-    S.az = { plUri: RADIO, name, az: null, uris: new Set(list.map(t => t.uri)), t0: performance.now(), miss: 0 };
+    S.az = { plUri: RADIO, name, az: null, uris: new Set(list.map(t => t.uri)), t0: performance.now(), miss: 0 }; saveQueue(list);
     // continua il brano in corso dal punto in cui è, poi i brani simili
     const ok = await play({ uris: list.map(t => t.uri), offset: { position: 0 }, position_ms: Math.round(rawPos()) });
     if (ok) {
@@ -889,7 +889,13 @@ function updateContext(ctx, tr) {
   const uri = ctx && ctx.uri;
   S.ctxType = ctx && ctx.type;
   if (azActive()) { S.ctxUri = "__queue"; setPlName(S.az.name); updateOrder(); return; } // elenco avviato dall'app
-  if (!uri) { S.ctxUri = null; setPlName(LIKED_NAME); updateOrder(); return; }
+  if (!uri) {
+    // Spotify a volte non dice quale playlist sta suonando (succede con Discover Weekly e le playlist di Spotify):
+    // la si ricava dall'ultima playlist avviata dall'app e dagli elenchi salvati che contengono il brano in corso
+    const inf = inferContext(tr);
+    if (inf) { S.ctxType = "playlist"; if (S.ctxUri !== inf.uri) { S.ctxUri = inf.uri; setPlName(inf.name); } updateOrder(); return; }
+    S.ctxUri = null; setPlName(LIKED_NAME); updateOrder(); return;
+  }
   if (uri === S.ctxUri) return;
   S.ctxUri = uri;
   if (ctx.type === "album") return setPlName("Album · " + (tr.album || ""));
@@ -1018,7 +1024,32 @@ async function deletePlaylist(row) {
   } catch (e) { closeSwipes(); toast("Non riesco a eliminare la playlist (" + e.message + ")."); }
 }
 
+/* ---- ricordare quale playlist sta suonando, anche dopo aver chiuso l'app ---- */
+function rememberCtx(uri, name) { if (/^spotify:playlist:/.test(uri || "")) store.set("lastctx", { uri, name, at: Date.now() }); }
+function inferContext(tr) {
+  const ids = [tr.uri, tr.linked].filter(Boolean);
+  const has = uri => { const l = trackList(uri); return !!(l && l.some(t => ids.includes(t.uri))); };
+  const lp = store.get("lastctx", null);
+  if (lp && has(lp.uri)) return lp;
+  for (const p of customPl()) if (has(p.uri)) return { uri: p.uri, name: p.name };
+  // brano non (ancora) negli elenchi salvati: se l'ultima playlist avviata è di quelle che Spotify nasconde
+  // (Discover Weekly, playlist di Spotify o di altri) ed è stata avviata da poco, si assume quella
+  if (lp && isUnreadable(lp.uri) && Date.now() - lp.at < 12 * 3600e3) return lp;
+  return null;
+}
+// elenchi avviati dall'app (ordine per titolo/cantante, radio, preferiti) salvati per ritrovarli alla riapertura
+function saveQueue(radioTracks) {
+  if (!S.az) return;
+  store.set("az", { plUri: S.az.plUri, name: S.az.name, az: S.az.az, uris: [...S.az.uris], tracks: radioTracks || null });
+}
+function restoreQueue() {
+  const q = store.get("az", null); if (!q || !q.uris) return;
+  S.az = { plUri: q.plUri, name: q.name, az: q.az, uris: new Set(q.uris), t0: performance.now() - 7000, miss: 0 }; // se non suona più, si scarta subito
+  if (q.plUri === RADIO && q.tracks) { plTracks.set(RADIO, q.tracks); plNames.set(RADIO, q.name); }
+}
+
 async function choosePlaylist(uri, name) {
+  rememberCtx(uri, name);
   closeSheet(); setPlName(name);
   toast("Avvio “" + name + "”…");
   let ok;
@@ -1086,7 +1117,7 @@ async function playList(plUri, name, opt) {
   let i = Math.max(0, found), list = sorted;
   if (list.length > 500) { list = sorted.slice(i, i + 500); i = 0; } // limite di sicurezza della richiesta
   await player("PUT", "shuffle?state=" + !!opt.shuffle, null, true);
-  S.az = { plUri, name, az: opt.az || null, uris: new Set(list.map(t => t.uri)), t0: performance.now(), miss: 0 };
+  S.az = { plUri, name, az: opt.az || null, uris: new Set(list.map(t => t.uri)), t0: performance.now(), miss: 0 }; saveQueue(plUri === RADIO ? list : null);
   const body = { uris: list.map(t => t.uri), offset: { position: i } };
   if (posMs) body.position_ms = Math.round(posMs);
   const ok = await play(body);
@@ -1294,6 +1325,7 @@ function renderTracks(scroll) {
   if (scroll) { const c = $("#trList .tri.cur"); if (c) c.scrollIntoView({ block: "center" }); }
 }
 async function chooseTrack(uri) {
+  if (trCurPl) rememberCtx(trCurPl.uri, trCurPl.name);
   const pl = trCurPl; // l'elenco resta aperto: il brano scelto viene evidenziato subito
   document.querySelectorAll("#trList .tri.cur").forEach(r => r.classList.remove("cur"));
   const row = [...document.querySelectorAll("#trList .tri")].find(r => r.dataset.uri === uri); if (row) row.classList.add("cur");
@@ -1979,7 +2011,7 @@ document.querySelectorAll(".install").forEach(b => b.onclick = async () => {
   installEvt.prompt(); try { await installEvt.userChoice; } catch (e) {}
   installEvt = null; document.querySelectorAll(".install").forEach(x => x.classList.add("hidden"));
 });
-const APP_VERSION = "29/11/2026 10:40";
+const APP_VERSION = "29/11/2026 10:55";
 if ("serviceWorker" in navigator && window.isSecureContext) {
   const hadSW = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(reg => {
@@ -1991,6 +2023,7 @@ if ("serviceWorker" in navigator && window.isSecureContext) {
 }
 
 (async function start() {
+  restoreQueue();
   $("#ver").textContent = "Versione " + APP_VERSION;
   const lastV = store.get("ver", null); store.set("ver", APP_VERSION);
   if (lastV && lastV !== APP_VERSION) setTimeout(() => toast("App aggiornata alla versione " + APP_VERSION), 1200);
