@@ -1544,6 +1544,14 @@ function trOf(t) {
 /* ---- brano presente in una delle tue playlist: stella piena al posto del cuore ----
    Si costruisce (in sottofondo) un indice brano → tue playlist, rinnovato ogni 30 minuti. */
 let plIndex = null, plIndexAt = 0, plIndexBusy = false;
+// chiave "titolo|artista" normalizzata: riconosce lo stesso brano anche se è una versione diversa
+// (singolo, album, remaster…) con un codice Spotify diverso, come capita con i brani della radio
+function songKey(name, artist) {
+  const n = deaccent(cleanTitle(name || "")).toLowerCase().replace(/\s*[\(\[].*?[\)\]]/g, "").replace(/[^a-z0-9]+/g, "");
+  const a = deaccent((artist || "").split(",")[0]).toLowerCase().replace(/[^a-z0-9]+/g, "");
+  return n && a ? "k:" + n + "|" + a : "";
+}
+function addToIndex(idx, keys, plName) { keys.forEach(k => { if (!k) return; const l = idx.get(k) || []; if (!l.includes(plName)) l.push(plName); idx.set(k, l); }); }
 async function buildPlIndex(force) {
   if (S.demo || !hasScopes() || plIndexBusy || (!force && plIndex && Date.now() - plIndexAt < 30 * 60e3)) return;
   plIndexBusy = true;
@@ -1556,8 +1564,8 @@ async function buildPlIndex(force) {
       if (force) plTracks.delete(p.uri);
       const t = await loadTracks(p.uri).catch(() => null);
       if (!Array.isArray(t)) continue;
-      saved.push({ uri: p.uri, name: p.name, uris: t.map(x => x.uri) });
-      t.forEach(x => { const l = idx.get(x.uri) || []; if (!l.includes(p.name)) l.push(p.name); idx.set(x.uri, l); });
+      saved.push({ uri: p.uri, name: p.name, t: t.map(x => [x.uri, songKey(x.name, x.artist)]) });
+      t.forEach(x => addToIndex(idx, [x.uri, songKey(x.name, x.artist)], p.name));
     }
     plIndex = idx; plIndexAt = Date.now(); updateStar();
     store.set("plindex", { at: plIndexAt, pls: saved }); // salvato: alla riapertura la stella è subito corretta
@@ -1573,23 +1581,25 @@ async function refreshPlInIndex(uri) {
   plTracks.delete(uri);
   const t = await loadTracks(uri).catch(() => null), name = plNames.get(uri) || "";
   if (!Array.isArray(t) || !plIndex) return;
-  t.forEach(x => { const l = plIndex.get(x.uri) || []; if (!l.includes(name)) l.push(name); plIndex.set(x.uri, l); });
+  t.forEach(x => addToIndex(plIndex, [x.uri, songKey(x.name, x.artist)], name));
   updateStar();
 }
 function restorePlIndex() {
   const s0 = store.get("plindex", null); if (!s0 || !s0.pls) return;
   const idx = new Map();
-  s0.pls.forEach(p => { plNames.set(p.uri, p.name); p.uris.forEach(u => { const l = idx.get(u) || []; if (!l.includes(p.name)) l.push(p.name); idx.set(u, l); }); });
+  s0.pls.forEach(p => { plNames.set(p.uri, p.name); (p.t || (p.uris || []).map(u => [u, ""])).forEach(([u, k]) => addToIndex(idx, [u, k], p.name)); });
   plIndex = idx; plIndexAt = s0.at; S.myPls = new Set(s0.pls.map(p => p.uri)); updateIndexInfo();
 }
 function updateIndexInfo() {
   const s0 = store.get("plindex", null), el = $("#idxInfo"); if (!el) return;
-  el.textContent = s0 ? "Stella: " + (plIndex ? plIndex.size : 0) + " brani da " + s0.pls.length + " tue playlist · aggiornato alle "
+  const nTracks = s0 ? s0.pls.reduce((a, p) => a + ((p.t || p.uris || []).length), 0) : 0;
+  el.textContent = s0 ? "Stella: " + nTracks + " brani da " + s0.pls.length + " tue playlist · aggiornato alle "
     + new Date(s0.at).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" }) : "";
 }
 function inMyPlaylists() {
   if (!S.track) return null;
-  const names = new Set((plIndex && (plIndex.get(S.track.uri) || (S.track.linked && plIndex.get(S.track.linked)))) || []);
+  const names = new Set();
+  if (plIndex) [S.track.uri, S.track.linked, songKey(S.track.name, S.track.artist)].forEach(k => (k && plIndex.get(k) || []).forEach(n => names.add(n)));
   // se sta suonando una tua playlist, il brano ne fa parte di sicuro (anche se l'indice non è ancora aggiornato)
   const ctx = azActive() ? S.az.plUri : (S.ctxType === "playlist" ? S.ctxUri : null);
   if (ctx && isMinePl(ctx)) {
@@ -2136,7 +2146,7 @@ document.querySelectorAll(".install").forEach(b => b.onclick = async () => {
   installEvt.prompt(); try { await installEvt.userChoice; } catch (e) {}
   installEvt = null; document.querySelectorAll(".install").forEach(x => x.classList.add("hidden"));
 });
-const APP_VERSION = "29/11/2026 18:25";
+const APP_VERSION = "29/11/2026 18:35";
 if ("serviceWorker" in navigator && window.isSecureContext) {
   const hadSW = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(reg => {
