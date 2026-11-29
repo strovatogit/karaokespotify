@@ -145,7 +145,11 @@ body.dwplay #dwDel{display:flex}
 #like{flex:none;width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:var(--fg)}
 #like:active{background:rgba(255,255,255,.14)}
 #like.on{color:var(--acc)}
-#like.on svg path{fill:currentColor}
+#like.on .heartI path{fill:currentColor}
+#like .starI{display:none}
+#like.star{color:var(--acc)}
+#like.star .starI{display:block}
+#like.star .heartI{display:none}
 #like.pop svg{animation:likepop .35s ease-out}
 @keyframes likepop{40%{transform:scale(1.3)}100%{transform:none}}
 #like.hidden{visibility:hidden;display:flex!important}
@@ -384,7 +388,8 @@ body.notr #trLangRow{opacity:.45}
         </button>
         <div id="trk" aria-label="Titolo del brano"><div class="t"><span id="kIco" title="Testo sincronizzato: tocca il titolo per la modalità karaoke"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2.5" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/></svg></span><span class="tt"></span></div><div class="a"></div></div>
         <button id="like" class="hidden" aria-label="Aggiungi ai brani che ti piacciono">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M12 20.5s-7.5-4.6-9.3-9.2C1.4 8 3.3 4.5 6.8 4.5c2.1 0 3.6 1.2 5.2 3 1.6-1.8 3.1-3 5.2-3 3.5 0 5.4 3.5 4.1 6.8-1.8 4.6-9.3 9.2-9.3 9.2z"/></svg>
+          <svg class="heartI" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M12 20.5s-7.5-4.6-9.3-9.2C1.4 8 3.3 4.5 6.8 4.5c2.1 0 3.6 1.2 5.2 3 1.6-1.8 3.1-3 5.2-3 3.5 0 5.4 3.5 4.1 6.8-1.8 4.6-9.3 9.2-9.3 9.2z"/></svg>
+          <svg class="starI" width="24" height="24" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 2.8l2.8 5.9 6.4.8-4.7 4.4 1.2 6.4L12 17.2l-5.7 3.1 1.2-6.4-4.7-4.4 6.4-.8z"/></svg>
         </button>
         <button id="dwDel" aria-label="Elimina il brano da Discover Weekly">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M5.5 7l1 13h11l1-13M9 7V4h6v3"/></svg>
@@ -842,7 +847,7 @@ async function saveRadio() {
       const r2 = await fetch("https://api.spotify.com/v1/playlists/" + pl.id + "/items", { method: "POST", headers: H, body: JSON.stringify({ uris: S.radio.uris.slice(k, k + 100) }) });
       if (!r2.ok) throw new Error(r2.status);
     }
-    S.radio.saved = true; S.radio.name = name; playlists = null; plNames.set(pl.uri, name);
+    S.radio.saved = true; S.radio.name = name; playlists = null; plNames.set(pl.uri, name); setTimeout(() => buildPlIndex(true), 1500);
     toast("Playlist “" + name + "” salvata");
   } catch (e) { toast("Non riesco a salvare la playlist (" + e.message + ")."); }
   if ($("#plList") && document.body.dataset.sheet === "pl") { try { await loadPlaylists(); } catch (e) {} renderPl(); }
@@ -1018,6 +1023,7 @@ async function deletePlaylist(row) {
     const r = await fetch("https://api.spotify.com/v1/me/library?uris=" + encodeURIComponent(uri), { method: "DELETE", headers: { Authorization: "Bearer " + tok } });
     if (!r.ok) throw new Error(r.status);
     if (playlists) playlists = playlists.filter(p => p.uri !== uri);
+    plIndex = null; setTimeout(() => buildPlIndex(true), 1000);
     row.style.transition = "opacity .25s"; row.style.opacity = "0";
     setTimeout(renderPl, 250);
     toast("Playlist “" + name + "” eliminata");
@@ -1509,11 +1515,40 @@ function trOf(t) {
 
 /* ================= Cambio brano ================= */
 /* ---- cuore: aggiungi/togli dai brani che ti piacciono ---- */
+/* ---- brano presente in una delle tue playlist: stella piena al posto del cuore ----
+   Si costruisce (in sottofondo) un indice brano → tue playlist, rinnovato ogni 30 minuti. */
+let plIndex = null, plIndexAt = 0, plIndexBusy = false;
+async function buildPlIndex(force) {
+  if (S.demo || !hasScopes() || plIndexBusy || (!force && plIndex && Date.now() - plIndexAt < 30 * 60e3)) return;
+  plIndexBusy = true;
+  try {
+    const all = await loadPlaylists();
+    const mine = all.filter(p => !p.liked && /^spotify:playlist:/.test(p.uri || "") && ((p.owner && S.meId && p.owner.id === S.meId) || p.collaborative));
+    const idx = new Map();
+    for (const p of mine) {
+      if (force) plTracks.delete(p.uri);
+      const t = await loadTracks(p.uri).catch(() => null);
+      if (Array.isArray(t)) t.forEach(x => { const l = idx.get(x.uri) || []; if (!l.includes(p.name)) l.push(p.name); idx.set(x.uri, l); });
+    }
+    plIndex = idx; plIndexAt = Date.now(); updateStar();
+  } catch (e) {} finally { plIndexBusy = false; }
+}
+function inMyPlaylists() {
+  if (!plIndex || !S.track) return null;
+  return plIndex.get(S.track.uri) || (S.track.linked && plIndex.get(S.track.linked)) || null;
+}
+function updateStar() {
+  const l = inMyPlaylists(), b = $("#like");
+  b.classList.toggle("star", !!l);
+  if (l) b.setAttribute("aria-label", "Presente nelle tue playlist: " + l.join(", "));
+  else if (S.liked !== null) b.setAttribute("aria-label", S.liked ? "Togli dai brani che ti piacciono" : "Aggiungi ai brani che ti piacciono");
+}
 function setLikeUI(state) { // true, false oppure null (sconosciuto / non disponibile)
   const b = $("#like"); S.liked = state;
   b.classList.toggle("hidden", state === null); b.classList.toggle("on", state === true);
   $("#radioBtn").classList.toggle("hidden", state === null);
   b.setAttribute("aria-label", state ? "Togli dai brani che ti piacciono" : "Aggiungi ai brani che ti piacciono");
+  updateStar();
 }
 async function checkLiked() {
   const tr = S.track;
@@ -1525,6 +1560,8 @@ async function checkLiked() {
   } catch (e) { if (S.track && S.track.uri === tr.uri) setLikeUI(false); }
 }
 async function toggleLike() {
+  const inPl = inMyPlaylists();
+  if (inPl) { showHud(); toast("Presente " + (inPl.length > 1 ? "nelle tue playlist: " : "nella tua playlist ") + inPl.map(n => "“" + n + "”").join(", ")); return; }
   showHud();
   const tr = S.track;
   if (S.demo) { toast("Nella demo non puoi salvare brani."); return; }
@@ -1543,7 +1580,7 @@ async function toggleLike() {
 
 async function newTrack() {
   const tr = S.track;
-  setTrackInfo(tr.name, tr.artist); checkLiked();
+  setTrackInfo(tr.name, tr.artist); checkLiked(); updateStar(); buildPlIndex(false);
   if (document.body.dataset.sheet === "tr" && trCurPl) renderTracks(false); // aggiorna il brano evidenziato nell'elenco aperto
   setSrc(""); S.trans = null;
   if (tr.type === "episode") return showMsg(tr.name, "Podcast: nessun testo");
@@ -2036,7 +2073,7 @@ document.querySelectorAll(".install").forEach(b => b.onclick = async () => {
   installEvt.prompt(); try { await installEvt.userChoice; } catch (e) {}
   installEvt = null; document.querySelectorAll(".install").forEach(x => x.classList.add("hidden"));
 });
-const APP_VERSION = "29/11/2026 12:55";
+const APP_VERSION = "29/11/2026 17:50";
 if ("serviceWorker" in navigator && window.isSecureContext) {
   const hadSW = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(reg => {
