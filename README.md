@@ -134,7 +134,7 @@ Il pulsante **Prova la demo** mostra come funziona la visualizzazione senza coll
 
 ### 4. Installala come app
 
-- **Android (Chrome):** premi **Installa l'app** nella pagina iniziale o nelle impostazioni, oppure dal menu ⋮ di Chrome scegli *Installa app*. Si apre a schermo intero, con la sua icona.
+- **Android (Chrome):** premi **Installa l'app** nella pagina iniziale o nelle impostazioni, oppure dal menu ⋮ di Chrome scegli *Installa app*. Si apre senza barra degli indirizzi, con la sua icona. La barra di stato del telefono resta visibile e sparisce solo nella modalità karaoke, che va a schermo intero.
 - **iPhone/iPad (Safari):** pulsante Condividi → **Aggiungi alla schermata Home**.
 
 Gli **aggiornamenti arrivano da soli**. Quando c'è una versione nuova l'app si ricarica e mostra "App aggiornata alla versione …". La versione installata si legge in fondo alle impostazioni.
@@ -200,7 +200,7 @@ Gli **aggiornamenti arrivano da soli**. Quando c'è una versione nuova l'app si 
 
 **Modalità karaoke.** Quando il testo è sincronizzato, accanto al titolo del brano (nella barra in basso) compare un'icona verde con il microfono; **tocca il titolo** per entrare.
 
-- Le barre spariscono e resta il testo sincronizzato riga per riga, il più grande possibile.
+- L'app va a schermo intero (sparisce anche la barra di stato del telefono): restano solo il testo sincronizzato riga per riga, il più grande possibile.
 - In alto compaiono in piccolo titolo e autore del brano. In fondo una linea verde sottile mostra l'avanzamento.
 - Gli scorrimenti e i tocchi sulle righe vicine continuano a funzionare.
 - Per tornare alla modalità normale basta un **doppio tocco** sullo schermo, oppure un tocco sul **titolo in alto**.

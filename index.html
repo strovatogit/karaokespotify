@@ -1591,7 +1591,16 @@ function showLines(L) {
 const karaoke = () => document.body.classList.contains("karaoke");
 const fullView = () => !karaoke(); // modalità normale: testo completo con la riga cantata evidenziata
 function updateSyncBtn() { document.body.classList.toggle("syncable", !!S.lines); }
+// modalità karaoke a schermo intero (nasconde anche la barra di stato del telefono); in modalità normale la barra di stato resta visibile
+function fullscreen(on) {
+  const d = document, el = d.documentElement, is = !!(d.fullscreenElement || d.webkitFullscreenElement);
+  try {
+    if (on && !is) { const p = (el.requestFullscreen || el.webkitRequestFullscreen || (() => {})).call(el, { navigationUI: "hide" }); if (p && p.catch) p.catch(() => {}); }
+    else if (!on && is) { const p = (d.exitFullscreen || d.webkitExitFullscreen).call(d); if (p && p.catch) p.catch(() => {}); }
+  } catch (e) {}
+}
 function setKaraoke(on, quiet) {
+  fullscreen(on);
   document.body.classList.toggle("karaoke", on); document.body.classList.toggle("pinned", !on); store.set("karaoke", on);
   closeSheet(); userScrollAt = -1e9; applyView(); requestAnimationFrame(fitAll);
   if (!quiet) toast(on ? "Modalità karaoke: tocca il titolo in alto o fai doppio tocco per tornare alla modalità normale." : "Modalità normale");
@@ -1932,6 +1941,7 @@ document.addEventListener("touchmove", e => { if (e.touches.length > 1) e.preven
   const el = $(s);
   el.addEventListener("pointerdown", e => { sx = e.clientX; sy = e.clientY; st = performance.now(); });
   el.addEventListener("pointerup", e => {
+    if (karaoke() && !(document.fullscreenElement || document.webkitFullscreenElement)) fullscreen(true); // riaperta in karaoke: schermo intero al primo tocco
     if (pinchUsed) { if (pts.size === 0) pinchUsed = false; return; } // fine di un pizzico: non è un tocco
     const dx = e.clientX - sx, dy = e.clientY - sy;
     wake();
@@ -2011,7 +2021,7 @@ document.querySelectorAll(".install").forEach(b => b.onclick = async () => {
   installEvt.prompt(); try { await installEvt.userChoice; } catch (e) {}
   installEvt = null; document.querySelectorAll(".install").forEach(x => x.classList.add("hidden"));
 });
-const APP_VERSION = "29/11/2026 10:55";
+const APP_VERSION = "29/11/2026 12:45";
 if ("serviceWorker" in navigator && window.isSecureContext) {
   const hadSW = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(reg => {
