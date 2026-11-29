@@ -228,7 +228,7 @@ In cima restano sempre, in quest'ordine, **Radio del brano in ascolto**, **Disco
 
 In cima all'elenco ci sono anche:
 
-- **📻 Radio del brano in ascolto:** crea una coda di circa 30 brani simili a quello che stai ascoltando e la fa partire senza interrompere il brano in corso.
+- **📻 Radio del brano in ascolto:** toccandola si apre l'elenco dell'**ultima radio creata**. Se non ce n'è ancora una, al centro c'è il pulsante per crearla. Si crea anche con il pulsante 📻 a sinistra del titolo del brano. La radio è una coda di circa 30 brani simili a quello in ascolto, e parte senza interrompere il brano in corso.
   - I brani simili vengono da [Last.fm](https://www.last.fm/api), perché Spotify non offre più i suoi consigli alle app nuove. Ognuno viene poi cercato su Spotify.
   - Appena la radio è pronta si apre l'elenco dei suoi brani.
   - Il pulsante **Salva** accanto alla voce salva l'ultima radio creata tra le tue playlist Spotify, come playlist privata. Prima ti chiede il nome, che puoi cambiare. Compare solo se c'è una radio non ancora salvata.

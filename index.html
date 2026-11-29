@@ -848,12 +848,29 @@ async function saveRadio() {
       const r2 = await fetch("https://api.spotify.com/v1/playlists/" + pl.id + "/items", { method: "POST", headers: H, body: JSON.stringify({ uris: S.radio.uris.slice(k, k + 100) }) });
       if (!r2.ok) throw new Error(r2.status);
     }
-    S.radio.saved = true; S.radio.name = name; playlists = null; plNames.set(pl.uri, name); setTimeout(() => buildPlIndex(true), 1500);
+    S.radio.saved = true; S.radio.name = name; playlists = null;
+    { const lr = store.get("lastradio", null); if (lr) { lr.saved = true; store.set("lastradio", lr); } } plNames.set(pl.uri, name); setTimeout(() => buildPlIndex(true), 1500);
     toast("Playlist “" + name + "” salvata");
   } catch (e) { toast("Non riesco a salvare la playlist (" + e.message + ")."); }
   if ($("#plList") && document.body.dataset.sheet === "pl") { try { await loadPlaylists(); } catch (e) {} renderPl(); }
 }
 
+// voce "Radio del brano in ascolto": mostra l'ultima radio creata; se non c'è, un pulsante per crearla
+function openRadioList() {
+  trCurPl = { uri: RADIO, name: plNames.get(RADIO) || (S.radio && S.radio.name) || "Radio" };
+  openSheet("tr"); $("#trSearch").value = "";
+  const arr = plTracks.get(RADIO);
+  if (Array.isArray(arr) && arr.length) { renderTracks(true); return; }
+  $("#trSub").textContent = "Radio del brano in ascolto";
+  const can = S.track && S.track.type !== "episode";
+  $("#trList").innerHTML = '<div class="empty" style="height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding-bottom:12vh">Nessuna radio ancora creata.'
+    + (can ? '<button class="btn primary" id="mkRadio">📻 Crea la radio di “' + esc(S.track.name) + '”</button>' : "Fai partire un brano per crearne la radio.") + "</div>";
+}
+function restoreRadio() {
+  const lr = store.get("lastradio", null); if (!lr || !lr.tracks) return;
+  plTracks.set(RADIO, lr.tracks); plNames.set(RADIO, lr.name);
+  S.radio = { name: lr.name, uris: lr.tracks.map(t => t.uri), saved: !!lr.saved };
+}
 async function startRadio() {
   closeSheet();
   if (S.demo) { toast("Nella demo la radio non è disponibile."); return; }
@@ -879,6 +896,7 @@ async function startRadio() {
     const list = [{ uri: tr.uri, name: tr.name, artist: tr.artist, dur: tr.dur }].concat(found);
     plTracks.set(RADIO, list); plNames.set(RADIO, name);
     S.radio = { name, uris: list.map(t => t.uri), saved: false };
+    store.set("lastradio", { name, tracks: list, saved: false });
     await player("PUT", "shuffle?state=false", null, true);
     S.az = { plUri: RADIO, name, az: null, uris: new Set(list.map(t => t.uri)), t0: performance.now(), miss: 0 }; saveQueue(list);
     // continua il brano in corso dal punto in cui è, poi i brani simili
@@ -940,9 +958,9 @@ function renderPl() {
   $("#plSortBtn").classList.toggle("on", byName);
   const canSave = !!(S.radio && !S.radio.saved); // radio caricata e non ancora salvata
   // --- voci fisse in cima: Radio, Discover Weekly, Brani che mi piacciono ---
-  const radioRow = (!q && S.track && S.track.type !== "episode")
-    ? '<div class="plrow"><button class="pli" data-uri="' + RADIO + '" data-name=""><span class="ph radio">📻</span><div><div class="n">Radio del brano in ascolto</div><div class="o">'
-      + (S.radio ? "Ultima: " + esc(S.radio.name) + (S.radio.saved ? " · salvata" : "") : "Brani simili a “" + esc(S.track.name) + "”") + "</div></div></button>"
+  const radioRow = !q
+    ? '<div class="plrow"><button class="pli' + (azActive() && S.az.plUri === RADIO ? " cur" : "") + '" data-uri="' + RADIO + '" data-name=""><span class="ph radio">📻</span><div><div class="n">Radio del brano in ascolto</div><div class="o">'
+      + (S.radio ? "Ultima: " + esc(S.radio.name) + (S.radio.saved ? " · salvata" : "") : "Nessuna radio ancora creata") + "</div></div></button>"
       + (canSave ? '<button class="save" id="saveRadio">Salva</button>' : "") + "</div>" : "";
   const custRow = p => '<div class="plrow"><button class="pli' + (p.uri === S.ctxUri ? " cur" : "") + '" data-uri="' + esc(p.uri) + '" data-name="' + esc(p.name) + '">'
     + '<span class="ph ' + (p.dw ? "dw" : "") + '">' + (p.dw ? "✦" : "♪") + '</span><div><div class="n">' + esc(p.name) + '</div><div class="o">'
@@ -1939,7 +1957,7 @@ $("#plList").onclick = e => {
   if (rm) { store.set("custompl", customPl().filter(p => p.uri !== rm.dataset.rm)); renderPl(); return; }
   const b = e.target.closest(".pli"); if (!b) return;
   if (b.dataset.link) { showLinkBox(b.dataset.link); return; }
-  if (b.dataset.uri === RADIO) startRadio(); else choosePlaylist(b.dataset.uri, b.dataset.name);
+  if (b.dataset.uri === RADIO) openRadioList(); else choosePlaylist(b.dataset.uri, b.dataset.name);
 };
 $("#linkOk").onclick = addLinkedPlaylist;
 $("#plSortBtn").onclick = () => { store.set("plsort", plSort() === "name" ? "spotify" : "name"); renderPl(); $("#plList").scrollTop = 0; };
@@ -1965,7 +1983,10 @@ $("#srList").onclick = e => {
 };
 $("#orderBtn").onclick = toggleOrder;
 $("#trSearch").oninput = () => renderTracks(false);
-$("#trList").onclick = e => { const b = e.target.closest(".tri"); if (b) chooseTrack(b.dataset.uri); };
+$("#trList").onclick = e => {
+  if (e.target.closest("#mkRadio")) { startRadio(); return; }
+  const b = e.target.closest(".tri"); if (b) chooseTrack(b.dataset.uri);
+};
 $("#nextTr").onclick = () => skipTrack(1);
 $("#sheetBg").onclick = closeSheet;
 $("#bigger").onclick = () => setSize(Math.floor(S.size) + 1);
@@ -2115,7 +2136,7 @@ document.querySelectorAll(".install").forEach(b => b.onclick = async () => {
   installEvt.prompt(); try { await installEvt.userChoice; } catch (e) {}
   installEvt = null; document.querySelectorAll(".install").forEach(x => x.classList.add("hidden"));
 });
-const APP_VERSION = "29/11/2026 18:15";
+const APP_VERSION = "29/11/2026 18:25";
 if ("serviceWorker" in navigator && window.isSecureContext) {
   const hadSW = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(reg => {
@@ -2127,7 +2148,7 @@ if ("serviceWorker" in navigator && window.isSecureContext) {
 }
 
 (async function start() {
-  restoreQueue(); restorePlIndex();
+  restoreRadio(); restoreQueue(); restorePlIndex();
   $("#ver").textContent = "Versione " + APP_VERSION;
   const lastV = store.get("ver", null); store.set("ver", APP_VERSION);
   if (lastV && lastV !== APP_VERSION) setTimeout(() => toast("App aggiornata alla versione " + APP_VERSION), 1200);
