@@ -71,6 +71,7 @@ Servizi esterni usati:
 |---|---|---|
 | [Spotify Web API](https://developer.spotify.com/documentation/web-api) | Brano in corso, comandi di riproduzione, playlist, libreria, dispositivi | Un'app nella [Spotify Developer Dashboard](https://developer.spotify.com/dashboard) e account **Premium** |
 | [LRCLIB](https://lrclib.net) | Testi sincronizzati | Nessuno, è gratuito e non richiede chiavi |
+| [lyrics.ovh](https://lyrics.ovh) | Testo semplice di riserva, quando LRCLIB non ha il brano | Nessuno |
 | [Last.fm API](https://www.last.fm/api) (facoltativa) | Brani simili per la Radio del brano in ascolto | Una chiave API gratuita |
 | Google Translate (endpoint pubblico `translate.googleapis.com`) | Traduzione nella lingua scelta | Nessuno. È un servizio gratuito **non ufficiale**, quindi può smettere di funzionare |
 | Hosting statico in **HTTPS** (es. GitHub Pages) | Pubblicare l'app | Spotify accetta il ritorno dal login solo su `https://`, oppure su `http://127.0.0.1` per i test |
@@ -296,7 +297,10 @@ Tutte le scelte restano salvate sul dispositivo.
 - **Modalità sviluppatore Spotify:** l'app Spotify creata nella dashboard permette **al massimo 5 utenti autorizzati**, aggiunti a mano in *User Management*. Tutti devono avere Spotify **Premium**. Per aprirla a tutti servirebbe l'accesso esteso di Spotify, che oggi è riservato ad app già affermate e su larga scala.
 - **Playlist generate da Spotify** (Discover Weekly, Release Radar, Daily Mix, radio di Spotify): dal 2024 Spotify non le rende disponibili alle app nuove. Non compaiono nell'elenco, non se ne possono leggere i brani e la radio di Spotify non è utilizzabile. Per questo la Radio usa Last.fm e le playlist di Spotify si collegano dal link.
 - **Brani delle playlist:** Spotify fornisce l'elenco dei brani **solo per le playlist create da te** e per i *Brani che mi piacciono*. Per le altre l'app ricostruisce l'elenco dalla coda di riproduzione mentre le ascolti, quindi all'inizio può essere parziale. Per le playlist di altri, comprese quelle di Spotify, l'elenco brani e l'ordine per titolo o cantante non sono disponibili. Si possono comunque far partire, anche in ordine casuale.
-- **Copertura dei testi:** LRCLIB è un archivio di testi inseriti dagli utenti. I brani molto conosciuti ci sono quasi sempre, quelli meno noti a volte no oppure hanno solo il testo senza tempi.
+- **Copertura dei testi:** LRCLIB è un archivio di testi inseriti dagli utenti. I brani molto conosciuti ci sono quasi sempre, quelli meno noti a volte no.
+  - L'app cerca prima in modo esatto, poi con il titolo ripulito (senza "Remastered", "feat." ecc.) e infine con una ricerca libera più tollerante.
+  - Se LRCLIB non ha il brano, prova con [lyrics.ovh](https://lyrics.ovh), un servizio gratuito che fornisce solo testo semplice, non sincronizzato.
+  - Se il testo manca ancora, compare il pulsante **Cerca il testo sul web**.
 - **Avanzamento parola per parola:** è una stima basata sulla lunghezza della riga. Precisa è la riga, non la singola parola.
 - **Traduzione:** usa un servizio Google gratuito e non ufficiale, che potrebbe essere limitato o cambiare. Se non risponde, in fondo alle impostazioni compare "traduzione non disponibile".
 - **Niente audio nell'app:** l'app non può suonare la musica da sola né abbassare la voce originale. La musica esce sempre da un dispositivo Spotify.

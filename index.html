@@ -107,6 +107,7 @@ body.karaoke #plain{padding-top:calc(60px + var(--sat))}
 #zoomTip.show{opacity:1}
 #msg{position:absolute;inset:0;touch-action:none;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:8vmin;gap:2vmin}
 #msg .big{font-size:clamp(26px,8vmin,80px);font-weight:800}
+#msgAct{margin-top:2vmin;text-decoration:none;pointer-events:auto}
 #msg .small{font-size:clamp(15px,3.4vmin,30px);color:var(--muted)}
 
 /* barra di avanzamento sempre visibile */
@@ -353,7 +354,7 @@ body.notr #trLangRow{opacity:.45}
     <div class="box" id="next"><span class="txt"></span></div>
   </div>
   <div id="plain" class="hidden"></div>
-  <div id="msg" class="hidden"><div class="big"></div><div class="small"></div></div>
+  <div id="msg" class="hidden"><div class="big"></div><div class="small"></div><a id="msgAct" class="btn primary hidden" target="_blank" rel="noopener"></a></div>
   <div id="mini"><i></i></div>
   <div id="zoomTip"></div>
   <div id="kHead"><div id="kTitle" role="button" aria-label="Torna alla modalità normale"><div class="t"></div><div class="a"></div></div></div>
@@ -1356,15 +1357,45 @@ async function lrclib(path, params) {
   if (!r.ok) throw new Error("lrclib " + r.status);
   return r.json();
 }
+const deaccent = t => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+const near = (arr, d, tol) => (arr || []).filter(x => Math.abs((x.duration || 0) - d) <= tol).sort((a, b) => Math.abs(a.duration - d) - Math.abs(b.duration - d));
+// testo semplice di riserva da lyrics.ovh (servizio pubblico gratuito, solo testo non sincronizzato)
+async function lyricsOvh(artist, title) {
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 8000);
+  try {
+    const r = await fetch("https://api.lyrics.ovh/v1/" + encodeURIComponent(artist) + "/" + encodeURIComponent(title), { signal: ctl.signal });
+    if (!r.ok) return null;
+    const j = await r.json();
+    let t = (j && j.lyrics || "").replace(/\r/g, "");
+    t = t.replace(/^Paroles de la chanson.*\n/i, "").replace(/\n{3,}/g, "\n\n").trim(); // intestazione che il servizio a volte aggiunge
+    return t.length > 20 ? t : null;
+  } catch (e) { return null; } finally { clearTimeout(timer); }
+}
 async function findLyrics(tr) {
   if (cache.has(tr.id)) return cache.get(tr.id);
-  const d = Math.round(tr.dur / 1000);
+  const d = Math.round(tr.dur / 1000), title = cleanTitle(tr.name);
+  // 1) ricerca esatta (titolo, artista, album, durata)
   let best = await lrclib("get", { track_name: tr.name, artist_name: tr.artist1, album_name: tr.album, duration: d }).catch(() => null);
-  if (!best || (!best.syncedLyrics && !best.instrumental)) {
-    const arr = await lrclib("search", { track_name: cleanTitle(tr.name), artist_name: tr.artist1 }).catch(() => null) || [];
-    const near = arr.filter(x => Math.abs((x.duration || 0) - d) <= 4)
-                    .sort((a, b) => Math.abs(a.duration - d) - Math.abs(b.duration - d));
-    best = near.find(x => x.syncedLyrics) || (best && best.plainLyrics ? best : near.find(x => x.plainLyrics)) || best;
+  const good = x => x && (x.syncedLyrics || x.instrumental);
+  // 2) titolo ripulito + artista, durata entro 4 s
+  if (!good(best)) {
+    const n = near(await lrclib("search", { track_name: title, artist_name: tr.artist1 }).catch(() => null), d, 4);
+    best = n.find(x => x.syncedLyrics) || (best && best.plainLyrics ? best : n.find(x => x.plainLyrics)) || best;
+  }
+  // 3) ricerca libera più tollerante (anche senza accenti), durata entro 10 s
+  if (!good(best)) {
+    for (const q of [title + " " + tr.artist1, deaccent(title + " " + tr.artist1)]) {
+      const n = near(await lrclib("search", { q }).catch(() => null), d, 10);
+      const pick = n.find(x => x.syncedLyrics) || n.find(x => x.plainLyrics);
+      if (pick && (pick.syncedLyrics || !(best && best.plainLyrics))) best = pick;
+      if (good(best)) break;
+    }
+  }
+  if (best && !best.syncedLyrics && !best.plainLyrics && !best.instrumental) best = null;
+  // 4) niente su LRCLIB: testo semplice da un'altra fonte
+  if (!best) {
+    const t = await lyricsOvh(tr.artist1, title);
+    if (t) best = { plainLyrics: t, source: "lyrics.ovh" };
   }
   cache.set(tr.id, best);
   return best;
@@ -1493,8 +1524,8 @@ async function newTrack() {
     const L = parseLRC(res.syncedLyrics);
     if (L.length) { setSrc("Testi: LRCLIB (sincronizzati)"); showLines(L); return ensureTranslation(); }
   }
-  if (res && res.plainLyrics) { setSrc("Testi: LRCLIB (non sincronizzati)"); showPlain(res.plainLyrics); return ensureTranslation(); }
-  showMsg(tr.name, "Testo sincronizzato non trovato");
+  if (res && res.plainLyrics) { setSrc("Testi: " + (res.source || "LRCLIB") + " (non sincronizzati)"); showPlain(res.plainLyrics); return ensureTranslation(); }
+  showMsg(tr.name, "Testo non trovato", { label: "Cerca il testo sul web", href: "https://www.google.com/search?q=" + encodeURIComponent("testo " + tr.name + " " + tr.artist1) });
 }
 
 /* ================= Visualizzazione ================= */
@@ -1507,15 +1538,23 @@ function setMode(m) {
   const nav = m === "lines" || !!(m === "plain" && S.lines);
   $("#prevSt").classList.toggle("dis", !nav); $("#nextSt").classList.toggle("dis", !nav);
 }
-function showMsg(a, b) { S.lines = null; setTimeout(updateSyncBtn); S.plain = null; S.words = null; $("#msg .big").textContent = a; $("#msg .small").textContent = b || ""; setMode("msg"); }
-function showPlain(t) { S.lines = null; S.words = null; S.plain = t; $("#plain").classList.remove("full"); setTimeout(updateSyncBtn); renderPlain(); $("#plain").scrollTop = 0; setMode("plain"); }
+function showMsg(a, b, act) {
+  S.lines = null; setTimeout(updateSyncBtn); S.plain = null; S.words = null; $("#msg .big").textContent = a; $("#msg .small").textContent = b || "";
+  const m = $("#msgAct"); m.classList.toggle("hidden", !act); if (act) { m.textContent = act.label; m.href = act.href; }
+  setMode("msg");
+}
+function showPlain(t) { S.lines = null; S.words = null; S.plain = t; $("#plain").classList.remove("full"); setTimeout(updateSyncBtn); renderPlain(); setMode("plain"); $("#plain").scrollTop = 0; }
 function renderPlain() {
   $("#plain").innerHTML = S.plain.split(/\r?\n/).map(l => {
     const tr = trOf(l);
     return '<div class="pl">' + (esc(l) || "&nbsp;") + (tr ? '<span class="tr">' + esc(tr) + "</span>" : "") + "</div>";
   }).join("");
 }
-function showLines(L) { S.lines = L; S.plain = null; S.idx = -2; S.songFit = null; songFitKey = ""; S.stanzas = buildStanzas(L); applyView(); }
+function showLines(L) {
+  S.lines = L; S.plain = null; S.idx = -2; S.songFit = null; songFitKey = ""; S.stanzas = buildStanzas(L);
+  $("#plain").scrollTop = 0; userScrollAt = -1e9; // brano nuovo: il testo riparte dall'inizio
+  applyView(); $("#plain").scrollTop = 0;
+}
 /* testo sincronizzato mostrato tutto intero, come quelli non sincronizzati (pulsante con le frecce circolari) */
 const karaoke = () => document.body.classList.contains("karaoke");
 const fullView = () => !karaoke(); // modalità normale: testo completo con la riga cantata evidenziata
@@ -1940,7 +1979,7 @@ document.querySelectorAll(".install").forEach(b => b.onclick = async () => {
   installEvt.prompt(); try { await installEvt.userChoice; } catch (e) {}
   installEvt = null; document.querySelectorAll(".install").forEach(x => x.classList.add("hidden"));
 });
-const APP_VERSION = "29/11/2026 10:15";
+const APP_VERSION = "29/11/2026 10:40";
 if ("serviceWorker" in navigator && window.isSecureContext) {
   const hadSW = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(reg => {
