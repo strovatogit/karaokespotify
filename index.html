@@ -1120,7 +1120,9 @@ async function loadTracks(plUri) {
     if (!out.length) { if (/40[34]/.test(e.message)) { plTracks.set(plUri, "na"); return "na"; } throw e; }
   }
   const res = out.length ? out : "na";
-  plTracks.set(plUri, res); return res;
+  plTracks.set(plUri, res);
+  if (plUri === LIKED && Array.isArray(res)) setTimeout(() => setLikedFrom(res)); // cuori sempre allineati all'elenco dei preferiti
+  return res;
 }
 const cmp = (a, b) => a.localeCompare(b, "it", { sensitivity: "base", numeric: true });
 // ordina per titolo ("name") oppure per cantante ("artist", poi titolo)
@@ -1556,10 +1558,23 @@ function songKey(name, artist) {
 let likedKeys = new Set((store.get("likedidx", null) || {}).k || []);
 const STAR_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.8l2.8 5.9 6.4.8-4.7 4.4 1.2 6.4L12 17.2l-5.7 3.1 1.2-6.4-4.7-4.4 6.4-.8z"/></svg>';
 const HEART_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 20.5s-7.5-4.6-9.3-9.2C1.4 8 3.3 4.5 6.8 4.5c2.1 0 3.6 1.2 5.2 3 1.6-1.8 3.1-3 5.2-3 3.5 0 5.4 3.5 4.1 6.8-1.8 4.6-9.3 9.2-9.3 9.2z"/></svg>';
+// l'elenco dei preferiti si aggiorna da solo, indipendentemente da quello delle playlist (ogni 30 minuti)
+let likedAt = (store.get("likedidx", null) || {}).at || 0, likedBusy = false;
+function setLikedFrom(lk) {
+  likedKeys = new Set(); lk.forEach(x => { likedKeys.add(x.uri); const k = songKey(x.name, x.artist); if (k) likedKeys.add(k); });
+  likedAt = Date.now(); store.set("likedidx", { at: likedAt, k: [...likedKeys] });
+  if (document.body.dataset.sheet === "tr" && trCurPl) renderTracks(false);
+}
+async function buildLikedIdx(force) {
+  if (S.demo || !hasScopes() || likedBusy || (!force && likedKeys.size && Date.now() - likedAt < 30 * 60e3)) return;
+  likedBusy = true;
+  try { if (force) plTracks.delete(LIKED); const lk = await loadTracks(LIKED); if (Array.isArray(lk)) setLikedFrom(lk); }
+  catch (e) {} finally { likedBusy = false; }
+}
 function markIcon(t) { // come nel lettore: stella piena se è in una tua playlist, altrimenti cuore pieno se ti piace
   const keys = [t.uri, songKey(t.name, t.artist)];
   if (plIndex && keys.some(k => k && plIndex.has(k))) return STAR_SVG;
-  if (keys.some(k => k && likedKeys.has(k))) return HEART_SVG;
+  if (keys.some(k => k && likedKeys.has(k)) || (trCurPl && trCurPl.uri === LIKED)) return HEART_SVG; // nei preferiti sono tutti cuori
   return "";
 }
 function addToIndex(idx, keys, plName) { keys.forEach(k => { if (!k) return; const l = idx.get(k) || []; if (!l.includes(plName)) l.push(plName); idx.set(k, l); }); }
@@ -1580,12 +1595,6 @@ async function buildPlIndex(force) {
     }
     plIndex = idx; plIndexAt = Date.now(); updateStar();
     store.set("plindex", { at: plIndexAt, pls: saved }); // salvato: alla riapertura la stella è subito corretta
-    if (force) plTracks.delete(LIKED);
-    const lk = await loadTracks(LIKED).catch(() => null);
-    if (Array.isArray(lk)) {
-      likedKeys = new Set(); lk.forEach(x => { likedKeys.add(x.uri); const k = songKey(x.name, x.artist); if (k) likedKeys.add(k); });
-      store.set("likedidx", { at: Date.now(), k: [...likedKeys] });
-    }
     if (document.body.dataset.sheet === "tr" && trCurPl) renderTracks(false);
     updateIndexInfo();
   } catch (e) {} finally { plIndexBusy = false; }
@@ -1671,7 +1680,7 @@ async function toggleLike() {
 
 async function newTrack() {
   const tr = S.track;
-  setTrackInfo(tr.name, tr.artist); checkLiked(); updateStar(); buildPlIndex(false);
+  setTrackInfo(tr.name, tr.artist); checkLiked(); updateStar(); buildPlIndex(false); buildLikedIdx(false);
   if (document.body.dataset.sheet === "tr" && trCurPl) renderTracks(false); // aggiorna il brano evidenziato nell'elenco aperto
   setSrc(""); S.trans = null;
   if (tr.type === "episode") return showMsg(tr.name, "Podcast: nessun testo");
@@ -2167,7 +2176,7 @@ document.querySelectorAll(".install").forEach(b => b.onclick = async () => {
   installEvt.prompt(); try { await installEvt.userChoice; } catch (e) {}
   installEvt = null; document.querySelectorAll(".install").forEach(x => x.classList.add("hidden"));
 });
-const APP_VERSION = "30/11/2026 20:35";
+const APP_VERSION = "01/12/2026 00:25";
 if ("serviceWorker" in navigator && window.isSecureContext) {
   const hadSW = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(reg => {
