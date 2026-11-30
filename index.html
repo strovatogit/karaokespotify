@@ -222,7 +222,8 @@ body[data-sheet="tr"] #trSheet,body[data-sheet="sr"] #srSheet{transform:translat
 #trSub{color:var(--muted);font-size:13px;margin:0 4px 10px}
 #trSearch{width:100%;padding:11px 14px;border-radius:12px;border:1px solid #2a2d35;background:#0e1014;color:#fff;font:inherit;font-size:16px;margin-bottom:8px;flex:none}
 #trList{flex:1;overflow:auto;margin:0 -4px}
-.tri{display:grid;grid-template-columns:2.2em 1fr auto;gap:10px;align-items:center;width:100%;padding:9px 8px;border-radius:12px;text-align:left}
+.tri .mk{width:18px;display:flex;justify-content:center;color:var(--acc)}
+.tri{display:grid;grid-template-columns:2.2em 1fr 18px auto;gap:10px;align-items:center;width:100%;padding:9px 8px;border-radius:12px;text-align:left}
 .tri:active{background:rgba(255,255,255,.08)}
 .tri .k{color:var(--muted);font-size:13px;text-align:right;font-variant-numeric:tabular-nums}
 .tri .n{font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -1353,7 +1354,7 @@ function renderTracks(scroll) {
   const isCur = u => !!u && (u === curU || u === curL);
   $("#trList").innerHTML = list.map(({ t, k }) =>
     '<button class="tri' + (isCur(t.uri) ? " cur" : "") + '" data-uri="' + esc(t.uri) + '"><span class="k">' + (isCur(t.uri) ? "▶" : k + 1) + "</span>"
-    + '<div><div class="n">' + esc(t.name) + '</div><div class="o">' + esc(t.artist) + '</div></div><span class="d">' + fmt(t.dur) + "</span></button>").join("");
+    + '<div><div class="n">' + esc(t.name) + '</div><div class="o">' + esc(t.artist) + '</div></div><span class="mk">' + markIcon(t) + '</span><span class="d">' + fmt(t.dur) + "</span></button>").join("");
   if (scroll) { const c = $("#trList .tri.cur"); if (c) c.scrollIntoView({ block: "center" }); }
 }
 async function chooseTrack(uri) {
@@ -1551,6 +1552,16 @@ function songKey(name, artist) {
   const a = deaccent((artist || "").split(",")[0]).toLowerCase().replace(/[^a-z0-9]+/g, "");
   return n && a ? "k:" + n + "|" + a : "";
 }
+// brani che ti piacciono (codici e chiavi titolo|artista), per il cuore pieno nell'elenco brani
+let likedKeys = new Set((store.get("likedidx", null) || {}).k || []);
+const STAR_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.8l2.8 5.9 6.4.8-4.7 4.4 1.2 6.4L12 17.2l-5.7 3.1 1.2-6.4-4.7-4.4 6.4-.8z"/></svg>';
+const HEART_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 20.5s-7.5-4.6-9.3-9.2C1.4 8 3.3 4.5 6.8 4.5c2.1 0 3.6 1.2 5.2 3 1.6-1.8 3.1-3 5.2-3 3.5 0 5.4 3.5 4.1 6.8-1.8 4.6-9.3 9.2-9.3 9.2z"/></svg>';
+function markIcon(t) { // come nel lettore: stella piena se è in una tua playlist, altrimenti cuore pieno se ti piace
+  const keys = [t.uri, songKey(t.name, t.artist)];
+  if (plIndex && keys.some(k => k && plIndex.has(k))) return STAR_SVG;
+  if (keys.some(k => k && likedKeys.has(k))) return HEART_SVG;
+  return "";
+}
 function addToIndex(idx, keys, plName) { keys.forEach(k => { if (!k) return; const l = idx.get(k) || []; if (!l.includes(plName)) l.push(plName); idx.set(k, l); }); }
 async function buildPlIndex(force) {
   if (S.demo || !hasScopes() || plIndexBusy || (!force && plIndex && Date.now() - plIndexAt < 30 * 60e3)) return;
@@ -1569,6 +1580,13 @@ async function buildPlIndex(force) {
     }
     plIndex = idx; plIndexAt = Date.now(); updateStar();
     store.set("plindex", { at: plIndexAt, pls: saved }); // salvato: alla riapertura la stella è subito corretta
+    if (force) plTracks.delete(LIKED);
+    const lk = await loadTracks(LIKED).catch(() => null);
+    if (Array.isArray(lk)) {
+      likedKeys = new Set(); lk.forEach(x => { likedKeys.add(x.uri); const k = songKey(x.name, x.artist); if (k) likedKeys.add(k); });
+      store.set("likedidx", { at: Date.now(), k: [...likedKeys] });
+    }
+    if (document.body.dataset.sheet === "tr" && trCurPl) renderTracks(false);
     updateIndexInfo();
   } catch (e) {} finally { plIndexBusy = false; }
 }
@@ -1645,6 +1663,9 @@ async function toggleLike() {
     if (!r.ok) throw new Error(r.status);
     toast(add ? "Aggiunto ai brani che ti piacciono" : "Tolto dai brani che ti piacciono");
     plTracks.delete(LIKED); playlists = null; // l'elenco dei preferiti verrà riletto
+    [tr.uri, tr.linked, songKey(tr.name, tr.artist)].forEach(k => { if (k) add ? likedKeys.add(k) : likedKeys.delete(k); });
+    store.set("likedidx", { at: Date.now(), k: [...likedKeys] });
+    if (document.body.dataset.sheet === "tr" && trCurPl) renderTracks(false);
   } catch (e) { setLikeUI(!add); toast("Non riesco a " + (add ? "salvare" : "togliere") + " il brano (" + e.message + ")."); }
 }
 
@@ -2146,7 +2167,7 @@ document.querySelectorAll(".install").forEach(b => b.onclick = async () => {
   installEvt.prompt(); try { await installEvt.userChoice; } catch (e) {}
   installEvt = null; document.querySelectorAll(".install").forEach(x => x.classList.add("hidden"));
 });
-const APP_VERSION = "29/11/2026 18:35";
+const APP_VERSION = "30/11/2026 20:35";
 if ("serviceWorker" in navigator && window.isSecureContext) {
   const hadSW = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(reg => {

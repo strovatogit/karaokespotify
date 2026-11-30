@@ -256,7 +256,7 @@ Sul PC la ricerca si apre anche con il tasto `/`.
 
 <img src="docs/08-brani-v3.png" width="240" align="right" alt="Elenco dei brani">
 
-**Elenco brani:** l'icona a lista apre i brani della playlist in corso, con ricerca e durata. Il brano in riproduzione è in verde. Toccando un brano parte quello, e la playlist continua da lì.
+**Elenco brani:** l'icona a lista apre i brani della playlist in corso, con ricerca e durata. Accanto alla durata compare una **stella piena** ★ se il brano è in una delle tue playlist, altrimenti un **cuore pieno** ♥ se è tra i brani che ti piacciono. Il brano in riproduzione è in verde. Toccando un brano parte quello, e la playlist continua da lì.
 
 **Ordine:** il pulsante in alto a destra nella schermata dell'elenco brani gira tra tre modalità.
 
