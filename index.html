@@ -862,9 +862,9 @@ function dialog(o) {
     $("#dlgTitle").textContent = o.title; $("#dlgInfo").textContent = o.text || "";
     const inp = $("#dlgInput"); inp.classList.toggle("hidden", o.value === undefined); inp.value = o.value || "";
     $("#dlgOk").textContent = o.ok || "OK"; $("#dlgOk").className = "btn " + (o.danger ? "danger" : "primary");
-    $("#dlgBg").classList.remove("hidden");
+    $("#dlgBg").classList.remove("hidden"); guard();
     if (o.value !== undefined) setTimeout(() => { try { inp.focus(); inp.select(); } catch (e) {} }, 100);
-    const done = v => { $("#dlgBg").classList.add("hidden"); $("#dlgOk").onclick = $("#dlgCancel").onclick = inp.onkeydown = $("#dlgBg").onclick = null; res(v); };
+    const done = v => { $("#dlgBg").classList.add("hidden"); $("#dlgOk").onclick = $("#dlgCancel").onclick = inp.onkeydown = $("#dlgBg").onclick = null; setTimeout(unguard); res(v); };
     $("#dlgOk").onclick = () => { if (o.value === undefined) return done(true); const v = inp.value.trim(); if (!v) { inp.focus(); return; } done(v); };
     $("#dlgCancel").onclick = () => done(o.value === undefined ? false : null);
     $("#dlgBg").onclick = e => { if (e.target.id === "dlgBg") $("#dlgCancel").onclick(); };
@@ -1781,6 +1781,7 @@ function fullscreen(on) {
 function setKaraoke(on, quiet) {
   fullscreen(on);
   document.body.classList.toggle("karaoke", on); document.body.classList.toggle("pinned", !on); store.set("karaoke", on);
+  if (on) guard(); else setTimeout(unguard);
   closeSheet(); userScrollAt = -1e9; applyView(); requestAnimationFrame(fitAll);
   if (!quiet) toast(on ? "Modalità karaoke: tocca il titolo in alto o fai doppio tocco per tornare alla modalità normale." : "Modalità normale");
 }
@@ -1960,8 +1961,23 @@ function toast(msg, label, fn) {
   toastTimer = setTimeout(() => t.classList.add("hidden"), label ? 7000 : 3500);
 }
 function setOff() { const v = S.offset / 1000; $("#off").textContent = (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(2).replace(".", ",") + " s"; store.set("off", S.offset); }
-function openSheet(kind) { document.body.dataset.sheet = kind || "set"; clearTimeout(hudTimer); $("#hud").classList.remove("off"); }
-function closeSheet() { delete document.body.dataset.sheet; showHud(); }
+function openSheet(kind) { document.body.dataset.sheet = kind || "set"; clearTimeout(hudTimer); $("#hud").classList.remove("off"); guard(); }
+function closeSheet(fromBack) { const was = !!document.body.dataset.sheet; delete document.body.dataset.sheet; showHud(); if (was && !fromBack) setTimeout(unguard); }
+
+/* ---- tasto "indietro" del telefono ----
+   Mentre è aperto un pannello, un popup o la modalità karaoke, nella cronologia c'è una voce "di guardia":
+   il tasto indietro la consuma e chiude il pannello (o il popup, o esce dal karaoke) invece di chiudere l'app. */
+let ignorePop = false;
+const overlayOpen = () => !!document.body.dataset.sheet || !$("#dlgBg").classList.contains("hidden") || document.body.classList.contains("karaoke");
+function guard() { try { if (!(history.state && history.state.kk)) history.pushState({ kk: 1 }, ""); } catch (e) {} }
+function unguard() { try { if (history.state && history.state.kk && !overlayOpen()) { ignorePop = true; history.back(); } } catch (e) {} }
+addEventListener("popstate", () => {
+  if (ignorePop) { ignorePop = false; if (overlayOpen()) guard(); return; }
+  if (!$("#dlgBg").classList.contains("hidden")) { if ($("#dlgCancel").onclick) $("#dlgCancel").onclick(); }
+  else if (document.body.dataset.sheet) closeSheet(true);
+  else if (document.body.classList.contains("karaoke")) setKaraoke(false);
+  if (overlayOpen()) guard();
+});
 function setSwitch(id, on) { $(id).classList.toggle("on", on); }
 let wl = null;
 async function wake() { try { if ("wakeLock" in navigator && !document.hidden && (!wl || wl.released)) wl = await navigator.wakeLock.request("screen"); } catch (e) {} }
@@ -1978,7 +1994,7 @@ function toApp() {
   document.body.classList.toggle("nonext", !nx); setSwitch("#swNext", nx);
   document.body.classList.toggle("notr", !trOn); setSwitch("#swTr", trOn);
   const kk = !!store.get("karaoke", false);
-  document.body.classList.toggle("karaoke", kk); document.body.classList.toggle("pinned", !kk);
+  document.body.classList.toggle("karaoke", kk); document.body.classList.toggle("pinned", !kk); if (kk) guard();
   setOff(); setSize(S.size); showHud(); wake(); updatePlayIcon();
   [300, 1000, 2500].forEach(ms => setTimeout(relayout, ms)); // dimensioni dello schermo arrivate in ritardo all'avvio
   if (!S.demo) {
@@ -2218,7 +2234,7 @@ document.querySelectorAll(".install").forEach(b => b.onclick = async () => {
   installEvt.prompt(); try { await installEvt.userChoice; } catch (e) {}
   installEvt = null; document.querySelectorAll(".install").forEach(x => x.classList.add("hidden"));
 });
-const APP_VERSION = "01/12/2026 22:00";
+const APP_VERSION = "01/12/2026 22:10";
 if ("serviceWorker" in navigator && window.isSecureContext) {
   const hadSW = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(reg => {
