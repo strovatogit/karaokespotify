@@ -237,6 +237,8 @@ body[data-sheet="tr"] #trSheet,body[data-sheet="sr"] #srSheet{transform:translat
 .tri .d{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
 .tri.cur .n,.tri.cur .k{color:var(--acc)}
 .chip{display:flex;align-items:center;gap:6px;height:38px;padding:0 12px;border-radius:999px;background:rgba(255,255,255,.1);border:1px solid var(--line);font-size:13px;font-weight:600;white-space:nowrap;flex:none}
+.trbtns{display:flex;gap:8px}
+#trRefresh.busy svg{animation:spin 1s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
 .chip.on{background:rgba(30,215,96,.18);border-color:rgba(30,215,96,.45);color:var(--acc)}
 .chip:active{filter:brightness(1.3)}
 #hud .top .ib{flex:none;width:42px;height:42px}
@@ -458,11 +460,12 @@ body.notr #trLangRow{opacity:.45}
   </div>
   <div id="trSheet" role="dialog" aria-label="Brani">
     <div class="grab"></div>
-    <div class="trhead"><h2>Brani</h2><button class="chip" id="orderBtn" aria-label="Ordine di riproduzione">
+    <div class="trhead"><h2>Brani</h2><span class="trbtns"><button class="chip hidden" id="trRefresh" aria-label="Aggiorna l'elenco">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.4M21 3v6h-6"/></svg>Aggiorna</button><button class="chip" id="orderBtn" aria-label="Ordine di riproduzione">
         <svg id="icShuf" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>
         <svg id="icAz" class="hidden" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18l3.5-10L10 18M4.3 14.5h4.4M14 8h6l-6 10h6"/></svg>
         <span id="orderTxt">In ordine</span>
-      </button></div>
+      </button></span></div>
     <div id="trSub"></div>
     <input id="trSearch" type="search" placeholder="Cerca un brano" autocomplete="off">
     <div id="trList"></div>
@@ -1111,7 +1114,9 @@ function inferContext(tr) {
   for (const p of customPl()) if (has(p.uri)) return { uri: p.uri, name: p.name };
   // brano non (ancora) negli elenchi salvati: se l'ultima playlist avviata è di quelle che Spotify nasconde
   // (Discover Weekly, playlist di Spotify o di altri) ed è stata avviata da poco, si assume quella
-  if (lp && isUnreadable(lp.uri) && Date.now() - lp.at < 12 * 3600e3) return lp;
+  // (non vale per i brani dei preferiti: altrimenti i preferiti finirebbero nell'elenco della playlist)
+  const liked = likedKeys.has(tr.uri) || (tr.linked && likedKeys.has(tr.linked)) || likedKeys.has(songKey(tr.name, tr.artist));
+  if (lp && !liked && isUnreadable(lp.uri) && Date.now() - lp.at < 12 * 3600e3) return lp;
   return null;
 }
 // elenchi avviati dall'app (ordine per titolo/cantante, radio, preferiti) salvati per ritrovarli alla riapertura
@@ -1319,6 +1324,8 @@ async function scanQueue(uri) {
       .map(t => ({ uri: qid(t), name: t.name || "", artist: (t.artists || []).map(a => a.name).join(", "), dur: t.duration_ms || 0 }));
     if (!seq.length) return;
     const isDW = customPl().some(p => p.uri === uri && p.dw);
+    // Discover Weekly propone brani nuovi: se la coda è fatta quasi tutta di preferiti, sta suonando altro
+    if (isDW && likedKeys.size && seq.length >= 4 && seq.filter(t => likedKeys.has(t.uri) || likedKeys.has(songKey(t.name, t.artist))).length > seq.length / 2) return;
     let c = qcGet(uri);
     if (c) {
       const known = new Set(c.tracks.map(t => t.uri)), curKnown = known.has(seq[0].uri);
@@ -1341,6 +1348,30 @@ async function scanQueue(uri) {
     if (document.body.dataset.sheet === "tr" && trCurPl && trCurPl.uri === uri) renderTracks(false);
   } catch (e) {} finally { scanBusy = false; }
 }
+/* ---- aggiornare l'elenco ricostruito: si cancella e si rilegge dalla coda facendo ripartire la playlist ---- */
+async function refreshQueueList() {
+  const pl = trCurPl; if (!pl || scanBusy) return;
+  const ok = await dialog({ title: "Aggiornare “" + pl.name + "”?", ok: "Aggiorna",
+    text: "L'elenco salvato viene cancellato e la playlist riparte dal primo brano, così l'app rilegge i brani da Spotify." });
+  if (!ok) return;
+  const b = $("#trRefresh"); b.classList.add("busy");
+  try {
+    const old = qcGet(pl.uri);
+    qcSet(pl.uri, { tracks: [], created: Date.now(), hidden: (old && old.hidden) || [] }); // i brani eliminati restano eliminati
+    if (store.get("az", null) && store.get("az", null).plUri === pl.uri) store.del("az");
+    S.az = null; rememberCtx(pl.uri, pl.name);
+    $("#trList").innerHTML = '<p class="empty">Faccio ripartire la playlist e leggo i brani…</p>';
+    await player("PUT", "shuffle?state=false", null, true); S.shuffle = false;
+    if (!(await play({ context_uri: pl.uri }))) { $("#trList").innerHTML = '<p class="empty">Spotify non ha avviato la playlist: riprova.</p>'; return; }
+    S.ctxUri = pl.uri; S.ctxType = "playlist"; setPlName(pl.name);
+    S.holdUntil = 0; setTimeout(poll, 800);
+    for (let i = 0; i < 4; i++) { await new Promise(r => setTimeout(r, 1500)); S.ctxUri = pl.uri; await scanQueue(pl.uri); if (trackList(pl.uri)) break; }
+    if (trackList(pl.uri)) { renderTracks(true); toast("Elenco aggiornato: " + trackList(pl.uri).length + " brani (si completa mentre ascolti)"); }
+    else $("#trList").innerHTML = '<p class="empty">Spotify non ha ancora fornito la coda: l\'elenco si riempirà mentre la playlist suona.</p>';
+  } catch (e) { toast("Non riesco ad aggiornare l'elenco (" + e.message + ")."); }
+  finally { b.classList.remove("busy"); }
+}
+
 /* ---- Discover Weekly salvata nell'app: eliminare un brano ---- */
 const dwUri = () => { const d = customPl().find(p => p.dw); return d && d.uri; };
 function dwPlaying() { const u = dwUri(); return !!(u && S.track && (S.ctxUri === u || (azActive() && S.az.plUri === u))); }
@@ -1378,6 +1409,7 @@ async function openTracks() {
   const pl = currentPlaylist();
   if (!pl) { toast("Scegli prima una playlist."); openPlaylists(); return; }
   trCurPl = pl; openSheet("tr");
+  $("#trRefresh").classList.toggle("hidden", !customPl().some(p => p.uri === pl.uri) && !qcGet(pl.uri));
   $("#trSub").textContent = pl.name; $("#trSearch").value = "";
   $("#trList").innerHTML = '<p class="empty">Carico i brani…</p>';
   try {
@@ -2175,6 +2207,7 @@ $("#srList").onclick = e => {
   const p = e.target.closest(".pick"); if (p) playFound(p.dataset.uri, p.dataset.album, p.dataset.name);
 };
 $("#orderBtn").onclick = toggleOrder;
+$("#trRefresh").onclick = refreshQueueList;
 $("#trSearch").oninput = () => renderTracks(false);
 $("#trList").onclick = e => {
   if (e.target.closest("#mkRadio")) { startRadio(); return; }
@@ -2334,7 +2367,7 @@ document.querySelectorAll(".install").forEach(b => b.onclick = async () => {
   installEvt.prompt(); try { await installEvt.userChoice; } catch (e) {}
   installEvt = null; document.querySelectorAll(".install").forEach(x => x.classList.add("hidden"));
 });
-const APP_VERSION = "01/12/2026 23:30";
+const APP_VERSION = "01/12/2026 23:50";
 if ("serviceWorker" in navigator && window.isSecureContext) {
   const hadSW = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(reg => {
