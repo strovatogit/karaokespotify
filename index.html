@@ -1153,7 +1153,7 @@ async function loadTracks(plUri) {
   const limits = plUri === LIKED ? [50, 20] : [100, 50, 20]; // se Spotify rifiuta il limite (errore 400) si riprova con uno più piccolo
   let out = [], path = base + "?limit=" + limits[0], li = 0;
   try {
-    for (let n = 0; n < 60 && path; n++) {
+    for (let n = 0; n < (plUri === LIKED ? 200 : 60) && path; n++) {
       let j;
       try { j = await api(path); }
       catch (e) {
@@ -1671,13 +1671,15 @@ function songKey(name, artist) {
 }
 // brani che ti piacciono (codici e chiavi titolo|artista), per il cuore pieno nell'elenco brani
 let likedKeys = new Set((store.get("likedidx", null) || {}).k || []);
+let likedMap = new Map((store.get("likedidx", null) || {}).m || []); // chiave titolo|artista → codice del brano salvato nei preferiti
 const STAR_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.8l2.8 5.9 6.4.8-4.7 4.4 1.2 6.4L12 17.2l-5.7 3.1 1.2-6.4-4.7-4.4 6.4-.8z"/></svg>';
 const HEART_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 20.5s-7.5-4.6-9.3-9.2C1.4 8 3.3 4.5 6.8 4.5c2.1 0 3.6 1.2 5.2 3 1.6-1.8 3.1-3 5.2-3 3.5 0 5.4 3.5 4.1 6.8-1.8 4.6-9.3 9.2-9.3 9.2z"/></svg>';
 // l'elenco dei preferiti si aggiorna da solo, indipendentemente da quello delle playlist (ogni 30 minuti)
 let likedAt = (store.get("likedidx", null) || {}).at || 0, likedBusy = false;
 function setLikedFrom(lk) {
-  likedKeys = new Set(); lk.forEach(x => { likedKeys.add(x.uri); const k = songKey(x.name, x.artist); if (k) likedKeys.add(k); });
-  likedAt = Date.now(); store.set("likedidx", { at: likedAt, k: [...likedKeys] });
+  likedKeys = new Set(); likedMap = new Map();
+  lk.forEach(x => { likedKeys.add(x.uri); const k = songKey(x.name, x.artist); if (k) { likedKeys.add(k); likedMap.set(k, x.uri); } });
+  likedAt = Date.now(); store.set("likedidx", { at: likedAt, k: [...likedKeys], m: [...likedMap] });
   if (document.body.dataset.sheet === "tr" && trCurPl) renderTracks(false);
 }
 async function buildLikedIdx(force) {
@@ -1766,10 +1768,18 @@ async function checkLiked() {
   const tr = S.track;
   if (S.demo || !tr || tr.type === "episode" || !/^spotify:track:/.test(tr.uri || "")) return setLikeUI(null);
   if (!hasScopes()) return setLikeUI(false);
+  // il brano è tra i preferiti anche se Spotify ne suona un'altra versione (codice diverso, versione sostituita, singolo/album…)
+  const key = songKey(tr.name, tr.artist);
+  const local = likedKeys.has(tr.uri) || (tr.linked && likedKeys.has(tr.linked)) || (key && likedKeys.has(key));
+  S.likedUri = likedKeys.has(tr.uri) ? tr.uri : (tr.linked && likedKeys.has(tr.linked)) ? tr.linked : (key && likedMap.get(key)) || null;
+  if (local) setLikeUI(true);
   try {
-    const j = await api("me/library/contains?uris=" + encodeURIComponent(tr.uri));
-    if (S.track && S.track.uri === tr.uri) setLikeUI(Array.isArray(j) ? !!j[0] : false);
-  } catch (e) { if (S.track && S.track.uri === tr.uri) setLikeUI(false); }
+    const uris = [tr.uri, tr.linked].filter(Boolean);
+    const j = await api("me/library/contains?uris=" + encodeURIComponent(uris.join(",")));
+    const yes = Array.isArray(j) && j.some(Boolean);
+    if (yes && !S.likedUri) S.likedUri = uris[j.findIndex(Boolean)];
+    if (S.track && S.track.uri === tr.uri) setLikeUI(yes || local);
+  } catch (e) { if (S.track && S.track.uri === tr.uri) setLikeUI(local); }
 }
 async function toggleLike() {
   const inPl = inMyPlaylists();
@@ -1783,7 +1793,10 @@ async function toggleLike() {
   setLikeUI(add); if (add) { const b = $("#like"); b.classList.remove("pop"); void b.offsetWidth; b.classList.add("pop"); }
   try {
     const tok = await accessToken();
-    const r = await fetch("https://api.spotify.com/v1/me/library?uris=" + encodeURIComponent(tr.uri), { method: add ? "PUT" : "DELETE", headers: { Authorization: "Bearer " + tok } });
+    // togliendo il cuore si rimuove la versione che è davvero nei preferiti (può essere diversa da quella in ascolto)
+    const target = add ? tr.uri : (S.likedUri || tr.uri);
+    const r = await fetch("https://api.spotify.com/v1/me/library?uris=" + encodeURIComponent(target), { method: add ? "PUT" : "DELETE", headers: { Authorization: "Bearer " + tok } });
+    S.likedUri = add ? tr.uri : null;
     if (!r.ok) throw new Error(r.status);
     toast(add ? "Aggiunto ai brani che ti piacciono" : "Tolto dai brani che ti piacciono");
     plTracks.delete(LIKED); playlists = null; // l'elenco dei preferiti verrà riletto
@@ -2321,7 +2334,7 @@ document.querySelectorAll(".install").forEach(b => b.onclick = async () => {
   installEvt.prompt(); try { await installEvt.userChoice; } catch (e) {}
   installEvt = null; document.querySelectorAll(".install").forEach(x => x.classList.add("hidden"));
 });
-const APP_VERSION = "01/12/2026 22:40";
+const APP_VERSION = "01/12/2026 23:30";
 if ("serviceWorker" in navigator && window.isSecureContext) {
   const hadSW = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(reg => {
