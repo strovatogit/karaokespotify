@@ -72,7 +72,8 @@ Servizi esterni usati:
 | [Spotify Web API](https://developer.spotify.com/documentation/web-api) | Brano in corso, comandi di riproduzione, playlist, libreria, dispositivi | Un'app nella [Spotify Developer Dashboard](https://developer.spotify.com/dashboard) e account **Premium** |
 | [LRCLIB](https://lrclib.net) | Testi sincronizzati | Nessuno, è gratuito e non richiede chiavi |
 | [lyrics.ovh](https://lyrics.ovh) | Testo semplice di riserva, quando LRCLIB non ha il brano | Nessuno |
-| [Last.fm API](https://www.last.fm/api) (facoltativa) | Brani simili per la Radio del brano in ascolto | Una chiave API gratuita |
+| [Deezer API](https://developers.deezer.com/api) | Brani simili per la Radio (radio dell'artista) | Nessuno, senza chiave |
+| [Last.fm API](https://www.last.fm/api) (facoltativa) | Radio basata sul singolo brano | Chiave di un account Last.fm Pro |
 | Google Translate (endpoint pubblico `translate.googleapis.com`) | Traduzione nella lingua scelta | Nessuno. È un servizio gratuito **non ufficiale**, quindi può smettere di funzionare |
 | Hosting statico in **HTTPS** (es. GitHub Pages) | Pubblicare l'app | Spotify accetta il ritorno dal login solo su `https://`, oppure su `http://127.0.0.1` per i test |
 
@@ -229,10 +230,10 @@ In cima restano sempre, in quest'ordine, **Radio del brano in ascolto**, **Disco
 In cima all'elenco ci sono anche:
 
 - **📻 Radio del brano in ascolto:** toccandola si apre l'elenco dell'**ultima radio creata**. Se non ce n'è ancora una, al centro c'è il pulsante per crearla. Si crea anche con il pulsante 📻 a sinistra del titolo del brano. La radio è una coda di circa 30 brani simili a quello in ascolto, e parte senza interrompere il brano in corso.
-  - I brani simili vengono da [Last.fm](https://www.last.fm/api), perché Spotify non offre più i suoi consigli alle app nuove. Ognuno viene poi cercato su Spotify.
+  - I brani simili vengono dalla **radio dell'artista di [Deezer](https://developers.deezer.com/api)**: brani dell'artista e di artisti simili, massimo 3 per artista, in ordine sparso. Spotify non offre più i suoi consigli alle app nuove. Ogni brano viene poi cercato su Spotify.
   - Appena la radio è pronta si apre l'elenco dei suoi brani.
   - Il pulsante **Salva** accanto alla voce salva l'ultima radio creata tra le tue playlist Spotify, come playlist privata. Prima ti chiede il nome, che puoi cambiare. Compare solo se c'è una radio non ancora salvata.
-  - Serve una **chiave API Last.fm**, gratuita: creala su [last.fm/api/account/create](https://www.last.fm/api/account/create) e incollala nelle impostazioni.
+  - **Non serve nessuna chiave.** Chi ha un account **Last.fm Pro** può inserire nelle impostazioni la sua chiave API Last.fm: la radio partirà allora dal singolo brano invece che dall'artista. Dal 1° dicembre 2026 le chiavi Last.fm funzionano solo con Pro. Se Last.fm non risponde, l'app usa comunque Deezer.
 - **✦ Discover Weekly** (*Scopri settimanale*): Spotify non la include nell'elenco delle playlist, quindi va collegata una volta con il suo link. Nell'app Spotify apri la playlist, poi *⋯ → Condividi → Copia link*, e incolla il link nell'app karaoke.
   - Spotify non permette di leggerne l'elenco dei brani, quindi l'app lo **ricava dalla coda di riproduzione**.
     - Alla prima riproduzione legge subito il brano in corso e i successivi, circa 20. Poi completa l'elenco a ogni cambio brano.

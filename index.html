@@ -434,7 +434,7 @@ body.notr #trLangRow{opacity:.45}
       <div class="step"><button id="smaller" aria-label="Più piccolo">−</button><span class="v" id="size">Max</span><button id="bigger" aria-label="Più grande">+</button></div></div>
     <div class="set"><div class="l">Sincronia<small>Se il testo arriva presto o tardi</small></div>
       <div class="step"><button class="txtb" id="minus">Ritarda</button><span class="v" id="off">0,00 s</span><button class="txtb" id="plus">Anticipa</button></div></div>
-    <label class="lfm"><div class="l">Chiave API Last.fm <small>Serve per la Radio del brano in ascolto. Gratuita: <a href="https://www.last.fm/api/account/create" target="_blank" rel="noopener">creala qui</a></small></div>
+    <label class="lfm"><div class="l">Chiave API Last.fm (facoltativa) <small>La Radio usa Deezer e non richiede chiavi. Con una chiave di un account <b>Last.fm Pro</b> la radio parte dal singolo brano invece che dall'artista.</small></div>
       <input id="lfmKey" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="es. 0123456789abcdef0123456789abcdef"></label>
     <div class="set"><div class="l">Traduzione</div><button class="sw" id="swTr" aria-label="Traduzione"></button></div>
     <div class="set" id="trLangRow"><div class="l">Lingua della traduzione</div><select id="trLang" aria-label="Lingua della traduzione"></select></div>
@@ -809,6 +809,46 @@ async function lastfmSimilar(tr, key) {
   // massimo 2 brani per artista, per una radio varia
   const per = {}; return list.filter(t => (per[t.artist.toLowerCase()] = (per[t.artist.toLowerCase()] || 0) + 1) <= 2);
 }
+/* ---- Deezer: radio dell'artista (gratuita, senza chiave) ----
+   Deezer non permette chiamate dirette dalle pagine web: si usa il formato JSONP che Deezer stesso prevede. */
+function jsonp(url, ms) {
+  return new Promise((res, rej) => {
+    const cb = "dz" + Date.now() + Math.floor(Math.random() * 1e6), sc = document.createElement("script");
+    const done = () => { clearTimeout(t); try { delete window[cb]; } catch (e) { window[cb] = undefined; } sc.remove(); };
+    const t = setTimeout(() => { done(); rej(new Error("Deezer non risponde")); }, ms || 8000);
+    window[cb] = d => { done(); res(d); };
+    sc.onerror = () => { done(); rej(new Error("Deezer non raggiungibile")); };
+    sc.src = url + (url.includes("?") ? "&" : "?") + "output=jsonp&callback=" + cb;
+    document.head.appendChild(sc);
+  });
+}
+const dz = path => jsonp("https://api.deezer.com/" + path);
+async function deezerRadio(tr) {
+  const artist = tr.artist1, title = cleanTitle(tr.name);
+  // 1) l'artista su Deezer, cercando prima il brano (più preciso), poi l'artista
+  let aid = null;
+  const ts = await dz("search?limit=3&q=" + encodeURIComponent('artist:"' + artist + '" track:"' + title + '"')).catch(() => null);
+  const t0 = ts && ts.data && ts.data[0]; if (t0 && t0.artist) aid = t0.artist.id;
+  if (!aid) { const as = await dz("search/artist?limit=1&q=" + encodeURIComponent(artist)).catch(() => null); aid = as && as.data && as.data[0] && as.data[0].id; }
+  if (!aid) return [];
+  // 2) la radio dell'artista (brani suoi e di artisti simili); se è povera, i brani più ascoltati degli artisti correlati
+  const r = await dz("artist/" + aid + "/radio?limit=50").catch(() => null);
+  let list = ((r && r.data) || []).map(x => ({ name: x.title_short || x.title, artist: (x.artist && x.artist.name) || "" }));
+  if (list.length < 15) {
+    const rel = await dz("artist/" + aid + "/related?limit=10").catch(() => null);
+    for (const a of ((rel && rel.data) || []).slice(0, 10)) {
+      const top = await dz("artist/" + a.id + "/top?limit=3").catch(() => null);
+      ((top && top.data) || []).forEach(x => list.push({ name: x.title_short || x.title, artist: a.name }));
+    }
+  }
+  const curKey = songKey(tr.name, tr.artist);
+  list = list.filter(x => songKey(x.name, x.artist) !== curKey);
+  // varietà: massimo 3 brani per artista, in ordine sparso
+  const per = {};
+  list = list.filter(x => (per[x.artist.toLowerCase()] = (per[x.artist.toLowerCase()] || 0) + 1) <= 3);
+  for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }
+  return list;
+}
 async function findOnSpotify(t) {
   const q = 'track:"' + t.name.replace(/"/g, "") + '" artist:"' + t.artist.replace(/"/g, "") + '"';
   const j = await api("search?type=track&limit=1&q=" + encodeURIComponent(q)).catch(() => null);
@@ -879,12 +919,14 @@ async function startRadio() {
   const tr = S.track;
   if (!tr || tr.type === "episode") { toast("Avvia prima un brano: la radio parte da quello."); return; }
   const key = (store.get("lfmkey", "") || "").trim();
-  if (!key) { toast("Per la radio serve una chiave API Last.fm (gratuita).", "Imposta", () => { openSheet("set"); setTimeout(() => $("#lfmKey").focus(), 300); }); return; }
   if (radioBusy) return; radioBusy = true; $("#radioBtn").classList.add("busy");
   toast("Creo la radio di “" + tr.name + "”…");
   try {
-    const sim = await lastfmSimilar(tr, key);
-    if (!sim.length) { toast("Last.fm non conosce brani simili a questo."); return; }
+    // fonte dei brani simili: Last.fm se c'è una chiave (richiede Last.fm Pro dal 1/12/2026), altrimenti/in caso di errore Deezer
+    let sim = [];
+    if (key) { try { sim = await lastfmSimilar(tr, key); } catch (e) { sim = []; } }
+    if (!sim.length) sim = await deezerRadio(tr);
+    if (!sim.length) { toast("Non trovo brani simili a questo."); return; }
     const found = [], seen = new Set([tr.uri]);
     const todo = sim.slice(0, 40);
     for (let k = 0; k < todo.length; k += 4) { // 4 ricerche alla volta
@@ -2176,7 +2218,7 @@ document.querySelectorAll(".install").forEach(b => b.onclick = async () => {
   installEvt.prompt(); try { await installEvt.userChoice; } catch (e) {}
   installEvt = null; document.querySelectorAll(".install").forEach(x => x.classList.add("hidden"));
 });
-const APP_VERSION = "01/12/2026 00:25";
+const APP_VERSION = "01/12/2026 22:00";
 if ("serviceWorker" in navigator && window.isSecureContext) {
   const hadSW = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(reg => {
