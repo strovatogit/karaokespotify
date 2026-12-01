@@ -2321,7 +2321,7 @@ document.querySelectorAll(".install").forEach(b => b.onclick = async () => {
   installEvt.prompt(); try { await installEvt.userChoice; } catch (e) {}
   installEvt = null; document.querySelectorAll(".install").forEach(x => x.classList.add("hidden"));
 });
-const APP_VERSION = "01/12/2026 22:30";
+const APP_VERSION = "01/12/2026 22:40";
 if ("serviceWorker" in navigator && window.isSecureContext) {
   const hadSW = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(reg => {
@@ -2334,7 +2334,7 @@ if ("serviceWorker" in navigator && window.isSecureContext) {
 
 (function readShare() { // l'app riceve un testo da "Condividi" di Android
   const sp = new URLSearchParams(location.search);
-  if (!sp.has("share")) return;
+  if (!sp.has("share") && !sp.has("text") && !sp.has("title")) return; // Condividi di Android apre index.html?title=…&text=…&url=…
   const t = [sp.get("text"), sp.get("title")].filter(Boolean).sort((a, b) => b.length - a.length)[0] || "";
   if (t) store.set("pendingShare", t);
   history.replaceState(null, "", REDIRECT);
