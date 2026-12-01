@@ -301,7 +301,12 @@ Tutte le scelte restano salvate sul dispositivo.
 - **Copertura dei testi:** LRCLIB è un archivio di testi inseriti dagli utenti. I brani molto conosciuti ci sono quasi sempre, quelli meno noti a volte no.
   - L'app cerca prima in modo esatto, poi con il titolo ripulito (senza "Remastered", "feat." ecc.) e infine con una ricerca libera più tollerante.
   - Se LRCLIB non ha il brano, prova con [lyrics.ovh](https://lyrics.ovh), un servizio gratuito che fornisce solo testo semplice, non sincronizzato.
-  - Se il testo manca ancora, compare il pulsante **Cerca il testo sul web**.
+  - Se il testo manca ancora, compaiono i pulsanti **Cerca su LyricFind**, **Cerca su Genius**, **Cerca sul web** e **Incolla testo copiato**.
+- **Testi salvati sul telefono:** trovato il testo su un sito, puoi:
+  - selezionarlo e scegliere **Condividi → Karaoke** (Android, con l'app installata);
+  - oppure **copiarlo** e tornare nell'app, che ti propone **Incolla**.
+
+  L'app lo salva sul telefono abbinato al brano, anche per le altre versioni dello stesso brano, e la volta dopo è già lì. Nelle impostazioni, alla voce **Testo di questo brano**, puoi inserirlo a mano, modificarlo o eliminarlo. Se in futuro LRCLIB avrà il testo sincronizzato, per il karaoke verrà usato quello.
 - **Avanzamento parola per parola:** è una stima basata sulla lunghezza della riga. Precisa è la riga, non la singola parola.
 - **Traduzione:** usa un servizio Google gratuito e non ufficiale, che potrebbe essere limitato o cambiare. Se non risponde, in fondo alle impostazioni compare "traduzione non disponibile".
 - **Niente audio nell'app:** l'app non può suonare la musica da sola né abbassare la voce originale. La musica esce sempre da un dispositivo Spotify.

@@ -107,7 +107,12 @@ body.karaoke #plain{padding-top:calc(60px + var(--sat))}
 #zoomTip.show{opacity:1}
 #msg{position:absolute;inset:0;touch-action:none;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:8vmin;gap:2vmin}
 #msg .big{font-size:clamp(26px,8vmin,80px);font-weight:800}
-#msgAct{margin-top:2vmin;text-decoration:none;pointer-events:auto}
+#msgActs{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin-top:2vmin;max-width:520px}
+#msgActs a,#msgActs button{text-decoration:none;pointer-events:auto}
+#msgActs a.btn:not(.primary){color:var(--fg)}
+#dlgArea{width:100%;min-height:42vh;padding:12px 14px;border-radius:12px;border:1px solid #2a2d35;background:#0e1014;color:#fff;font:inherit;font-size:15px;line-height:1.4;resize:vertical}
+.lyrow{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.lyrow .btn{padding:.5em .9em;font-size:13px}
 #msg .small{font-size:clamp(15px,3.4vmin,30px);color:var(--muted)}
 
 /* barra di avanzamento sempre visibile */
@@ -359,7 +364,7 @@ body.notr #trLangRow{opacity:.45}
     <div class="box" id="next"><span class="txt"></span></div>
   </div>
   <div id="plain" class="hidden"></div>
-  <div id="msg" class="hidden"><div class="big"></div><div class="small"></div><a id="msgAct" class="btn primary hidden" target="_blank" rel="noopener"></a></div>
+  <div id="msg" class="hidden"><div class="big"></div><div class="small"></div><div id="msgActs"></div></div>
   <div id="mini"><i></i></div>
   <div id="zoomTip"></div>
   <div id="kHead"><div id="kTitle" role="button" aria-label="Torna alla modalità normale"><div class="t"></div><div class="a"></div></div></div>
@@ -422,6 +427,7 @@ body.notr #trLangRow{opacity:.45}
     <h3 id="dlgTitle">Salva la radio come playlist</h3>
     <p id="dlgInfo"></p>
     <input id="dlgInput" maxlength="100" autocomplete="off">
+    <textarea id="dlgArea" class="hidden" placeholder="Incolla qui il testo del brano"></textarea>
     <div class="row"><button class="btn" id="dlgCancel">Annulla</button><button class="btn primary" id="dlgOk">Salva</button></div>
   </div></div>
   <div id="sheetBg"></div>
@@ -436,6 +442,8 @@ body.notr #trLangRow{opacity:.45}
       <div class="step"><button class="txtb" id="minus">Ritarda</button><span class="v" id="off">0,00 s</span><button class="txtb" id="plus">Anticipa</button></div></div>
     <label class="lfm"><div class="l">Chiave API Last.fm (facoltativa) <small>La Radio usa Deezer e non richiede chiavi. Con una chiave di un account <b>Last.fm Pro</b> la radio parte dal singolo brano invece che dall'artista.</small></div>
       <input id="lfmKey" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="es. 0123456789abcdef0123456789abcdef"></label>
+    <div class="set"><div class="l">Testo di questo brano<small id="lyInfo"></small></div>
+      <div class="lyrow"><button class="btn" id="lyEdit">Inserisci</button><button class="btn hidden" id="lyDel">Elimina</button></div></div>
     <div class="set"><div class="l">Traduzione</div><button class="sw" id="swTr" aria-label="Traduzione"></button></div>
     <div class="set" id="trLangRow"><div class="l">Lingua della traduzione</div><select id="trLang" aria-label="Lingua della traduzione"></select></div>
     <div class="set"><div class="l">Mostra riga successiva</div><button class="sw" id="swNext" aria-label="Riga successiva"></button></div>
@@ -861,12 +869,13 @@ function dialog(o) {
   return new Promise(res => {
     $("#dlgTitle").textContent = o.title; $("#dlgInfo").textContent = o.text || "";
     const inp = $("#dlgInput"); inp.classList.toggle("hidden", o.value === undefined); inp.value = o.value || "";
+    const area = $("#dlgArea"); area.classList.toggle("hidden", o.area === undefined); area.value = o.area || "";
     $("#dlgOk").textContent = o.ok || "OK"; $("#dlgOk").className = "btn " + (o.danger ? "danger" : "primary");
     $("#dlgBg").classList.remove("hidden"); guard();
     if (o.value !== undefined) setTimeout(() => { try { inp.focus(); inp.select(); } catch (e) {} }, 100);
     const done = v => { $("#dlgBg").classList.add("hidden"); $("#dlgOk").onclick = $("#dlgCancel").onclick = inp.onkeydown = $("#dlgBg").onclick = null; setTimeout(unguard); res(v); };
-    $("#dlgOk").onclick = () => { if (o.value === undefined) return done(true); const v = inp.value.trim(); if (!v) { inp.focus(); return; } done(v); };
-    $("#dlgCancel").onclick = () => done(o.value === undefined ? false : null);
+    $("#dlgOk").onclick = () => { if (o.area !== undefined) return done(area.value); if (o.value === undefined) return done(true); const v = inp.value.trim(); if (!v) { inp.focus(); return; } done(v); };
+    $("#dlgCancel").onclick = () => done(o.value === undefined && o.area === undefined ? false : null);
     $("#dlgBg").onclick = e => { if (e.target.id === "dlgBg") $("#dlgCancel").onclick(); };
     inp.onkeydown = e => { if (e.key === "Enter") $("#dlgOk").onclick(); else if (e.key === "Escape") $("#dlgCancel").onclick(); };
   });
@@ -1480,6 +1489,67 @@ async function lyricsOvh(artist, title) {
     return t.length > 20 ? t : null;
   } catch (e) { return null; } finally { clearTimeout(timer); }
 }
+/* ---- testi salvati sul telefono (copiati da te da LyricFind, Genius, ecc.) ---- */
+const lyKey = tr => songKey(tr.name, tr.artist) || "id:" + tr.id; // vale anche per altre versioni dello stesso brano
+const savedLyrics = tr => { const v = tr && store.get("ly:" + lyKey(tr), null); return v && v.text ? v : null; };
+function cleanShared(t) {
+  t = String(t || "").replace(/\r/g, "");
+  t = t.replace(/\s*https?:\/\/\S+\s*$/, "").replace(/^\s*["“]|["”]\s*$/g, ""); // link e virgolette aggiunti dalla condivisione
+  t = t.replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+  return t.length >= 10 ? t : "";
+}
+function saveLyrics(tr, text) {
+  const t = cleanShared(text); if (!t || !tr) return false;
+  store.set("ly:" + lyKey(tr), { text: t, at: Date.now(), name: tr.name, artist: tr.artist });
+  cache.delete(tr.id); return true;
+}
+function reloadLyrics() { if (S.track) { cache.delete(S.track.id); newTrack(); updateLyRow(); } }
+function lyricSearchActs(tr) {
+  const q = tr.name + " " + tr.artist1;
+  return [
+    { label: "Cerca su LyricFind", href: "https://www.google.com/search?q=" + encodeURIComponent("site:lyrics.lyricfind.com " + q), pend: true },
+    { label: "Cerca su Genius", href: "https://genius.com/search?q=" + encodeURIComponent(q), pend: true },
+    { label: "Cerca sul web", href: "https://www.google.com/search?q=" + encodeURIComponent("testo " + q), pend: true },
+    { label: "Incolla testo copiato", onclick: pasteLyrics }
+  ];
+}
+async function pasteLyrics() {
+  const tr = S.track; if (!tr) return;
+  let t = ""; try { t = await navigator.clipboard.readText(); } catch (e) {}
+  t = cleanShared(t);
+  if (!t) return editLyrics(); // appunti vuoti o non leggibili: si incolla a mano
+  const ok = await dialog({ title: "Salvare questo testo?", ok: "Salva", text: "Per “" + tr.name + "”: «" + t.split("\n")[0].slice(0, 60) + "…» (" + t.split("\n").length + " righe)" });
+  if (ok && saveLyrics(tr, t)) { S.awaitPaste = null; toast("Testo salvato sul telefono"); reloadLyrics(); }
+}
+async function editLyrics() {
+  const tr = S.track; if (!tr) { toast("Fai partire un brano."); return; }
+  const cur = savedLyrics(tr);
+  const v = await dialog({ title: (cur ? "Modifica il testo" : "Inserisci il testo") + " di “" + tr.name + "”", ok: "Salva", area: cur ? cur.text : "",
+    text: "Incolla il testo copiato da LyricFind, Genius o un altro sito. Resta solo su questo telefono." });
+  if (v === null || v === false) return;
+  if (!cleanShared(v)) { if (cur) { store.del("ly:" + lyKey(tr)); toast("Testo salvato eliminato"); reloadLyrics(); } return; }
+  if (saveLyrics(tr, v)) { S.awaitPaste = null; toast("Testo salvato sul telefono"); reloadLyrics(); }
+}
+async function deleteSavedLyrics() {
+  const tr = S.track; if (!tr || !savedLyrics(tr)) return;
+  if (await dialog({ title: "Eliminare il testo salvato?", danger: true, ok: "Elimina", text: "Il testo di “" + tr.name + "” verrà tolto dal telefono." })) {
+    store.del("ly:" + lyKey(tr)); toast("Testo eliminato"); reloadLyrics();
+  }
+}
+function updateLyRow() {
+  const has = !!savedLyrics(S.track);
+  $("#lyEdit").textContent = has ? "Modifica" : "Inserisci"; $("#lyDel").classList.toggle("hidden", !has);
+  $("#lyInfo").textContent = !S.track ? "" : has ? "Salvato sul telefono" : "Incolla un testo copiato da un sito";
+}
+// testo ricevuto dalla condivisione di Android (Condividi → Karaoke)
+function handlePendingShare() {
+  const t = store.get("pendingShare", null); if (!t || !S.track) return;
+  store.del("pendingShare");
+  const c = cleanShared(t); if (!c) { toast("Il testo condiviso è vuoto."); return; }
+  dialog({ title: "Salvare il testo condiviso?", ok: "Salva", text: "Per “" + S.track.name + "”: «" + c.split("\n")[0].slice(0, 60) + "…» (" + c.split("\n").length + " righe)" })
+    .then(ok => { if (ok && saveLyrics(S.track, c)) { toast("Testo salvato sul telefono"); reloadLyrics(); } });
+}
+
 async function findLyrics(tr) {
   if (cache.has(tr.id)) return cache.get(tr.id);
   const d = Math.round(tr.dur / 1000), title = cleanTitle(tr.name);
@@ -1501,6 +1571,9 @@ async function findLyrics(tr) {
     }
   }
   if (best && !best.syncedLyrics && !best.plainLyrics && !best.instrumental) best = null;
+  // testo salvato da te: vince su qualsiasi testo non sincronizzato
+  const mine = savedLyrics(tr);
+  if (mine && !(best && best.syncedLyrics)) { cache.set(tr.id, { plainLyrics: mine.text, source: "salvato sul telefono" }); return cache.get(tr.id); }
   // 4) niente su LRCLIB: testo semplice da un'altra fonte
   if (!best) {
     const t = await lyricsOvh(tr.artist1, title);
@@ -1722,7 +1795,7 @@ async function toggleLike() {
 
 async function newTrack() {
   const tr = S.track;
-  setTrackInfo(tr.name, tr.artist); checkLiked(); updateStar(); buildPlIndex(false); buildLikedIdx(false);
+  setTrackInfo(tr.name, tr.artist); setTimeout(handlePendingShare, 1500); checkLiked(); updateStar(); buildPlIndex(false); buildLikedIdx(false);
   if (document.body.dataset.sheet === "tr" && trCurPl) renderTracks(false); // aggiorna il brano evidenziato nell'elenco aperto
   setSrc(""); S.trans = null;
   if (tr.type === "episode") return showMsg(tr.name, "Podcast: nessun testo");
@@ -1736,7 +1809,7 @@ async function newTrack() {
     if (L.length) { setSrc("Testi: LRCLIB (sincronizzati)"); showLines(L); return ensureTranslation(); }
   }
   if (res && res.plainLyrics) { setSrc("Testi: " + (res.source || "LRCLIB") + " (non sincronizzati)"); showPlain(res.plainLyrics); return ensureTranslation(); }
-  showMsg(tr.name, "Testo non trovato", { label: "Cerca il testo sul web", href: "https://www.google.com/search?q=" + encodeURIComponent("testo " + tr.name + " " + tr.artist1) });
+  showMsg(tr.name, "Testo non trovato. Cercalo, poi condividilo con Karaoke o copialo e torna qui: verrà salvato sul telefono.", lyricSearchActs(tr));
 }
 
 /* ================= Visualizzazione ================= */
@@ -1749,9 +1822,16 @@ function setMode(m) {
   const nav = m === "lines" || !!(m === "plain" && S.lines);
   $("#prevSt").classList.toggle("dis", !nav); $("#nextSt").classList.toggle("dis", !nav);
 }
-function showMsg(a, b, act) {
+function showMsg(a, b, acts) {
   S.lines = null; setTimeout(updateSyncBtn); S.plain = null; S.words = null; $("#msg .big").textContent = a; $("#msg .small").textContent = b || "";
-  const m = $("#msgAct"); m.classList.toggle("hidden", !act); if (act) { m.textContent = act.label; m.href = act.href; }
+  const box = $("#msgActs"); box.innerHTML = "";
+  (acts || []).forEach((x, i) => {
+    const el = document.createElement(x.href ? "a" : "button");
+    el.className = "btn " + (i === 0 ? "primary" : ""); el.textContent = x.label;
+    if (x.href) { el.href = x.href; el.target = "_blank"; el.rel = "noopener"; }
+    el.onclick = e => { if (x.onclick) { e.preventDefault(); x.onclick(); } if (x.pend && S.track) S.awaitPaste = S.track.id; };
+    box.appendChild(el);
+  });
   setMode("msg");
 }
 function showPlain(t) { S.lines = null; S.words = null; S.plain = t; $("#plain").classList.remove("full"); setTimeout(updateSyncBtn); renderPlain(); setMode("plain"); $("#plain").scrollTop = 0; }
@@ -2035,7 +2115,9 @@ $("#copyRedir").onclick = e => {
 $("#play").onclick = () => { togglePlay(); showHud(); };
 $("#prevSt").onclick = () => jumpStanza(-1);
 $("#nextSt").onclick = () => jumpStanza(1);
-$("#openSheet").onclick = () => { openSheet("set"); loadDevices(); };
+$("#openSheet").onclick = () => { openSheet("set"); loadDevices(); updateLyRow(); };
+$("#lyEdit").onclick = editLyrics;
+$("#lyDel").onclick = deleteSavedLyrics;
 $("#devRefresh").onclick = loadDevices;
 $("#devList").onclick = e => {
   if (e.target.closest("#openSp")) { openSpotify(); return; }
@@ -2215,7 +2297,12 @@ $("#stage").addEventListener("wheel", e => {
   if (Math.abs(e.deltaY) < 20 || performance.now() - wheelAt < 700) return;
   wheelAt = performance.now(); jumpStanza(e.deltaY > 0 ? 1 : -1);
 }, { passive: false });
-document.addEventListener("visibilitychange", () => { if (!document.hidden) { wake(); if (!$("#app").classList.contains("hidden")) poll(); } });
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) return;
+  wake(); if (!$("#app").classList.contains("hidden")) poll();
+  // tornato dalla ricerca del testo: propone di incollare quello copiato
+  if (S.awaitPaste && S.track && S.awaitPaste === S.track.id && !S.lines && !S.plain) setTimeout(() => toast("Hai copiato il testo?", "Incolla", pasteLyrics), 600);
+});
 
 /* ---- PWA: installazione a schermo intero ---- */
 const standalone = matchMedia("(display-mode: fullscreen)").matches || matchMedia("(display-mode: standalone)").matches;
@@ -2234,7 +2321,7 @@ document.querySelectorAll(".install").forEach(b => b.onclick = async () => {
   installEvt.prompt(); try { await installEvt.userChoice; } catch (e) {}
   installEvt = null; document.querySelectorAll(".install").forEach(x => x.classList.add("hidden"));
 });
-const APP_VERSION = "01/12/2026 22:10";
+const APP_VERSION = "01/12/2026 22:30";
 if ("serviceWorker" in navigator && window.isSecureContext) {
   const hadSW = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(reg => {
@@ -2245,6 +2332,13 @@ if ("serviceWorker" in navigator && window.isSecureContext) {
   navigator.serviceWorker.addEventListener("controllerchange", () => { if (hadSW && !reloaded) { reloaded = true; location.reload(); } });
 }
 
+(function readShare() { // l'app riceve un testo da "Condividi" di Android
+  const sp = new URLSearchParams(location.search);
+  if (!sp.has("share")) return;
+  const t = [sp.get("text"), sp.get("title")].filter(Boolean).sort((a, b) => b.length - a.length)[0] || "";
+  if (t) store.set("pendingShare", t);
+  history.replaceState(null, "", REDIRECT);
+})();
 (async function start() {
   restoreRadio(); restoreQueue(); restorePlIndex();
   $("#ver").textContent = "Versione " + APP_VERSION;
